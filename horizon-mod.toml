@@ -15,17 +15,20 @@
 # publishing (ARCHITECTURE.md §8).
 id = "mekanismtools"
 name = "Mekanism: Tools"
-version = "0.2.2"
+version = "0.2.3"
 description = """A port of Mekanism: Tools for Horizon: 72 items — axes, hoes, pickaxes, shovels, swords,
 paxels, shields and four armour slots in bronze, lapis lazuli, osmium, refined glowstone, refined
 obsidian and steel — declared from 26.3 vanilla item templates, with the mod's own models,
-textures, equipment layers, language file, 65 recipes and its tool and armour tags. All 72 items
+textures, equipment layers, language file, 76 recipes and its tool and armour tags. All 72 items
 are give-able, the 24 armour pieces equip into their own slot, the paxels carry the pickaxe, axe
 and shovel rules of the three tools they replace, and the creative tab lists every item. This is
 a data-tier carry: its 72-item census is a test-only Rust module, so there is no behaviour hook.
-An add-on that requires Mekanism: 55 of the 65 recipes need its ingots, so only 10 work without
-it, and the eleven non-netherite paxels (and so the netherite paxel) have no survival recipe — the
-paxel recipe type is not carried, so they are creative/give only. Per-material durability, mining
+An add-on that requires Mekanism: the modded tool and armour recipes need its ingots (the parent
+port does not register steel, bronze, refined glowstone or refined obsidian ingots yet, so those
+recipes cannot match until it does; osmium's are registered). All eleven paxel recipes are carried
+as shaped recipes from the material's own axe, pickaxe and shovel plus two sticks (two iron ingots
+for steel), and the netherite paxel keeps its smithing transform; recombining damaged tools into a
+proportionally damaged paxel is not carried, so a crafted paxel is always fresh. Per-material durability, mining
 speed, attack damage/speed, armour points, toughness, knockback resistance and enchantability are
 stamped as item components from the shipped jar's documented material figures; shields use the
 vanilla shield template and upstream's own shield behaviour is not carried."""

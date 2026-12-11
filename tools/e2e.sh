@@ -37,11 +37,34 @@
 #      `#minecraft:head_armor`, and the pickaxe is NOT in `#minecraft:swords`;
 #   8. 3 lapis + 2 sticks crafts a lapis pickaxe and 5 lapis a lapis helmet,
 #      with four controls that stay empty (tools/craft_check.py);
+#   8b. all eleven paxel recipes craft from the material's own axe +
+#      pickaxe + shovel + 2 rods (iron ingots for steel) with parsed
+#      output/count/max_damage, grid empty and inputs consumed, plus
+#      mixed-materials and wrong-rod steel controls that stay empty
+#      (tools/craft_paxel.py; SELFTEST=1 inverts the steel paxel's
+#      documented 1000 to the diamond template's 1561 and must fail);
 #   9. unknown mekanismtools ids are refused by `give`.
 #
 # SELFTEST=1 inverts one stamped expectation in the stats phase (the steel
 # pickaxe must read the diamond template's 1561, not its documented 500); it
-# MUST exit non-zero, which proves the component read-back is live.
+# MUST exit non-zero, which proves the component read-back is live. In
+# osmium mode (OSMIUM_BOTH_GAME set) the steel pickaxe inversion is skipped;
+# the paxel leg then inverts the crafted steel paxel's documented 1000 to
+# 1561 and fails in the main game, before the osmium both-game leg (whose
+# own 1024-vs-250 inversion is the counterfactual when the paxel leg is
+# not in SELFTEST).
+#
+# Osmium cross-mod legs (optional, all must be set to run):
+#   OSMIUM_BOTH_GAME=<game with BOTH delivered packages>  (tools/build-two-mod.sh)
+#     craft 3x mekanism:ingot_osmium + 2 sticks -> osmium pickaxe (parsed
+#     output, ingredients consumed, grid empty, held max_damage 1024),
+#     gapped 2-ingot control empty, 5-ingot osmium helmet crafts;
+#   the tools-only leg reuses GAME: give mekanism:ingot_osmium refused,
+#     sticks-only grid empty (tools/craft_osmium.py tools-only);
+#   PARENT_ONLY_GAME=<parent-only game> (the delivered 0.2.21 export):
+#     give mekanism:ingot_osmium works, give mekanismtools:osmium_pickaxe
+#     refused. Without OSMIUM_BOTH_GAME the legs are skipped and the run is
+#     the plain stats scenario above.
 # CONTROL_GAME=<an unmodified build of the same Horizon revision> adds a first
 # leg where the 72 ids must be unknown: that is the negative control for the
 # package itself (the retired `tools/hmod-load.sh` did it with a shared game and
@@ -71,6 +94,10 @@ CTL=${CTL:-$CLONE/ports/_shared/bin/horizon-11cd443/horizon-ctl}
 GAME=${GAME:-}
 # Optional: an unmodified build of the same revision, where the ids are unknown.
 CONTROL_GAME=${CONTROL_GAME:-}
+# Optional osmium cross-mod legs (see header): the both-packages game and the
+# parent-only game. GAME itself stays the tools-only build for those legs.
+OSMIUM_BOTH_GAME=${OSMIUM_BOTH_GAME:-}
+PARENT_ONLY_GAME=${PARENT_ONLY_GAME:-}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
 SOCK=${SOCK:-/tmp/opencode/mekanismtools-e2e.sock}
 CENSUS=$PORT/tools/items.json
@@ -280,6 +307,71 @@ launch() { # world
     ensure_playing "the 72 gives"
 }
 
+# ------------------------------------------------------- osmium cross-mod legs
+# Each leg launches its own game (control_leg pattern): GAME is swapped,
+# the world is the same name in the same scratch home after a quit, and the
+# arena is rebuilt by launch(). The both-game leg is the slice's proof: the
+# parent's ingot (delivered 0.2.21 package bytes, tools/build-two-mod.sh)
+# fills this port's `#c:ingots/osmium` recipe ingredient and its
+# `repairable` stamp.
+osmium_table_phase() { # mode
+    ensure_playing "the osmium $1 leg"
+    ctl command "gamemode creative @s" >/dev/null
+    ctl command "clear @s" >/dev/null
+    ctl command "tp @s 5.5 80 2.5" >/dev/null
+    end "setblock 6 80 2 minecraft:crafting_table"
+    ctl wait 5 >/dev/null
+    SELFTEST=$SELFTEST python3 "$PORT/tools/craft_osmium.py" "$SOCK" "$CTL" 6 80 2 "$1" \
+        || fail "the osmium $1 recipe check failed"
+}
+
+leg_both() {
+    local real_game=$GAME
+    [ -x "$OSMIUM_BOTH_GAME" ] || fail "missing OSMIUM_BOTH_GAME: $OSMIUM_BOTH_GAME"
+    echo "== osmium both-packages leg: craft with mekanism:ingot_osmium ($OSMIUM_BOTH_GAME) =="
+    ctl quit >/dev/null 2>&1 || true
+    sleep 1
+    GAME=$OSMIUM_BOTH_GAME
+    launch "$WORLD"
+    osmium_table_phase both
+    ctl quit >/dev/null 2>&1 || true
+    sleep 1
+    GAME=$real_game
+    echo "both-packages leg passed (see craft_osmium.py output above)"
+}
+
+leg_parent_only() {
+    # Minimal launch, no End arena: this leg only gives/counts items, and
+    # the full arena launch's End teleport is the fragile step under load
+    # (measured: dimension null after the parent-only launch attempts).
+    local real_game=$GAME n
+    [ -x "$PARENT_ONLY_GAME" ] || fail "missing PARENT_ONLY_GAME: $PARENT_ONLY_GAME"
+    echo "== osmium parent-only leg: tools ids must not exist there ($PARENT_ONLY_GAME) =="
+    ctl quit >/dev/null 2>&1 || true
+    sleep 1
+    GAME=$PARENT_ONLY_GAME
+    rm -f "$SOCK"
+    "$CTL" --socket "$SOCK" launch \
+        --game "$GAME" --world MekanismToolsParentOnly --seed 20261106 --creative --offscreen --wait \
+        --game-dir "$SCRATCH/game" --resources "$RES" >/dev/null
+    ctl wait-ready 300 >/dev/null
+    echo "  parent-only game standing at $(ctl state | jq -c '{dimension,pos:.player.position}')"
+    ctl command "clear @s" >/dev/null
+    ctl give mekanism:ingot_osmium 1 >/dev/null || fail "the parent-only game refused its own mekanism:ingot_osmium"
+    ctl wait 3 >/dev/null
+    n=$(count_item "mekanism:ingot_osmium")
+    [ "$n" -ge 1 ] || fail "the parent-only game holds $n ingot_osmium after giving it"
+    echo "  parent-only game gives mekanism:ingot_osmium (count $n)"
+    ctl give mekanismtools:osmium_pickaxe 1 >/dev/null 2>&1 || true
+    ctl wait 3 >/dev/null
+    n=$(count_item "mekanismtools:osmium_pickaxe")
+    [ "$n" = 0 ] || fail "the parent-only game holds $n osmium pickaxes, so the tools id came from the parent package"
+    echo "  parent-only game refuses mekanismtools:osmium_pickaxe (count 0)"
+    ctl quit >/dev/null 2>&1 || true
+    sleep 1
+    GAME=$real_game
+}
+
 say "launch (offscreen, creative, the launcher-built game)"
 if [ -n "$CONTROL_GAME" ]; then
     control_leg
@@ -411,12 +503,16 @@ probe_modifier() { # item attribute modifier-id want
     done
     [ "$said" = "$4" ] || fail "$1 $2 modifier $3 reads '$said', documented is $4"
 }
-if [ "$SELFTEST" = 1 ]; then
+if [ "$SELFTEST" = 1 ] && [ -z "$OSMIUM_BOTH_GAME" ]; then
     # Deliberately wrong: the diamond template's durability, not steel's
     # documented 500. This MUST fail, proving the read-back is live.
     say "SELFTEST: expect the template's 1561 for the steel pickaxe (must fail)"
     probe_max_damage mekanismtools:steel_pickaxe 1561
     fail "SELFTEST unexpectedly matched the inverted max_damage expectation"
+elif [ "$SELFTEST" = 1 ]; then
+    # Osmium mode: the live counterfactual is the crafted osmium pickaxe's
+    # max_damage inversion in the both-game leg below (1024 vs 250).
+    say "SELFTEST: steel inversion skipped (osmium mode); the osmium pickaxe inversion in the both-game leg must fail"
 fi
 STEEL_WANT=500
 probe_max_damage mekanismtools:steel_pickaxe "$STEEL_WANT"
@@ -676,6 +772,21 @@ ctl command "tp @s 5.5 80 2.5" >/dev/null
 end "setblock 6 80 2 minecraft:crafting_table"
 ctl wait 5 >/dev/null
 python3 "$PORT/tools/craft_check.py" "$SOCK" "$CTL" 6 80 2 || fail "the recipe check failed"
+
+say "craft all eleven paxels from their three component tools (steel: + 2 iron ingots)"
+ensure_playing "the paxel recipe check"
+# The lapis leg left its table standing at 6 80 2; craft_paxel.py replaces
+# it per case. SELFTEST inverts the steel paxel max_damage (1000 -> 1561).
+SELFTEST=$SELFTEST python3 "$PORT/tools/craft_paxel.py" "$SOCK" "$CTL" 6 80 2 || fail "the paxel recipe check failed"
+
+# Osmium tools-only phase on this live (tools-only) game: the parent ingot
+# must be refused and the sticks-only grid must stay empty. Runs here, on
+# the already-launched main game, so no extra launch is needed for it.
+if [ -n "$OSMIUM_BOTH_GAME" ]; then
+    say "osmium tools-only phase (main game is tools-only)"
+    osmium_table_phase tools-only
+    echo "tools-only phase passed (ingot refused, grid empty)"
+fi
 ctl command "gamemode creative @s" >/dev/null
 ctl command "clear @s" >/dev/null
 ctl wait 2 >/dev/null
@@ -692,4 +803,24 @@ echo "unknown mekanismtools ids are refused"
 
 ctl command "gamemode creative @s" >/dev/null
 ctl command "clear @s" >/dev/null
-echo "PASS: 72/72 items give, the creative tab lists all 72, documented stats read back parsed (max_damage, attribute modifiers, armour totals, break-tick speeds), 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, and unknown ids are refused"
+
+# ---------------------------------------------------------- osmium cross-mod
+# After the tools-only main run: each leg quits the running game, launches
+# its own, and quits it; nothing after this point needs a live game. (The
+# tools-only osmium phase runs on the main game above, before this point:
+# it IS the tools-only game, so no relaunch is needed for it.)
+OSMIUM_EXTRA=""
+if [ -n "$OSMIUM_BOTH_GAME" ]; then
+    say "osmium cross-mod legs (both packages, then parent-only)"
+    leg_both
+    if [ -n "$PARENT_ONLY_GAME" ]; then
+        leg_parent_only
+    else
+        echo "  PARENT_ONLY_GAME unset: parent-only leg skipped"
+    fi
+    OSMIUM_EXTRA=", and the osmium cross-mod legs pass (3x mekanism:ingot_osmium + 2 sticks craft the osmium pickaxe with ingredients consumed, grid empty and result-slot max_damage/durability_left 1024; gapped 2-ingot control empty; 5-ingot osmium helmet crafts; tools-only game refuses the ingot and its grid stays empty; parent-only game refuses the tools id)"
+else
+    echo "OSMIUM_BOTH_GAME unset: osmium cross-mod legs skipped (plain tools-only run)"
+fi
+
+echo "PASS: 72/72 items give, the creative tab lists all 72, documented stats read back parsed (max_damage, attribute modifiers, armour totals, break-tick speeds), 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, all eleven paxels craft from their three component tools with parsed output and consumed inputs (mixed-materials and wrong-rod steel controls empty), unknown ids are refused${OSMIUM_EXTRA}"

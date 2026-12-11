@@ -674,6 +674,147 @@ mod tests {
         }
     }
 
+    fn recipe_text(rel: &str) -> String {
+        let path = format!("{}/data/mekanismtools/{rel}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    }
+
+    /// Whitespace-free form, so asserts do not depend on the generator's
+    /// indent (pattern rows' spaces are the only casualty).
+    fn squash(text: &str) -> String {
+        text.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    #[test]
+    fn the_eleven_paxel_recipes_are_shaped_from_their_three_tools() {
+        // (recipe path, axe, pickaxe, shovel, rod ingredient, result id)
+        let cases: [(&str, &str, &str, &str, &str, &str); 11] = [
+            (
+                "recipe/bronze/tools/paxel.json",
+                "mekanismtools:bronze_axe",
+                "mekanismtools:bronze_pickaxe",
+                "mekanismtools:bronze_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:bronze_paxel",
+            ),
+            (
+                "recipe/lapis_lazuli/tools/paxel.json",
+                "mekanismtools:lapis_lazuli_axe",
+                "mekanismtools:lapis_lazuli_pickaxe",
+                "mekanismtools:lapis_lazuli_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:lapis_lazuli_paxel",
+            ),
+            (
+                "recipe/osmium/tools/paxel.json",
+                "mekanismtools:osmium_axe",
+                "mekanismtools:osmium_pickaxe",
+                "mekanismtools:osmium_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:osmium_paxel",
+            ),
+            (
+                "recipe/refined_glowstone/tools/paxel.json",
+                "mekanismtools:refined_glowstone_axe",
+                "mekanismtools:refined_glowstone_pickaxe",
+                "mekanismtools:refined_glowstone_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:refined_glowstone_paxel",
+            ),
+            (
+                "recipe/refined_obsidian/tools/paxel.json",
+                "mekanismtools:refined_obsidian_axe",
+                "mekanismtools:refined_obsidian_pickaxe",
+                "mekanismtools:refined_obsidian_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:refined_obsidian_paxel",
+            ),
+            (
+                "recipe/steel/tools/paxel.json",
+                "mekanismtools:steel_axe",
+                "mekanismtools:steel_pickaxe",
+                "mekanismtools:steel_shovel",
+                "#c:ingots/iron",
+                "mekanismtools:steel_paxel",
+            ),
+            (
+                "recipe/wood_paxel.json",
+                "minecraft:wooden_axe",
+                "minecraft:wooden_pickaxe",
+                "minecraft:wooden_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:wood_paxel",
+            ),
+            (
+                "recipe/stone_paxel.json",
+                "minecraft:stone_axe",
+                "minecraft:stone_pickaxe",
+                "minecraft:stone_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:stone_paxel",
+            ),
+            (
+                "recipe/iron_paxel.json",
+                "minecraft:iron_axe",
+                "minecraft:iron_pickaxe",
+                "minecraft:iron_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:iron_paxel",
+            ),
+            (
+                "recipe/gold_paxel.json",
+                "minecraft:golden_axe",
+                "minecraft:golden_pickaxe",
+                "minecraft:golden_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:gold_paxel",
+            ),
+            (
+                "recipe/diamond_paxel.json",
+                "minecraft:diamond_axe",
+                "minecraft:diamond_pickaxe",
+                "minecraft:diamond_shovel",
+                "#c:rods/wooden",
+                "mekanismtools:diamond_paxel",
+            ),
+        ];
+        for (rel, axe, pick, shovel, rod, result) in cases {
+            let text = squash(&recipe_text(rel));
+            for want in [
+                "\"type\":\"minecraft:crafting_shaped\"",
+                "\"pattern\":[\"APS\",\"R\",\"R\"]",
+            ] {
+                assert!(text.contains(want), "{rel}: missing {want} in {text}");
+            }
+            for (slot, item) in [("A", axe), ("P", pick), ("S", shovel), ("R", rod)] {
+                let want = format!("\"{slot}\":\"{item}\"");
+                assert!(text.contains(&want), "{rel}: missing {want} in {text}");
+            }
+            let want = format!("\"id\":\"{result}\"");
+            assert!(text.contains(&want), "{rel}: missing result {want}");
+        }
+        // Steel's R is the iron-ingot tag, not sticks: its member must be
+        // shipped or the recipe can never match.
+        let iron_path = format!(
+            "{}/data/c/tags/item/ingots/iron.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let iron_tag = squash(
+            &std::fs::read_to_string(&iron_path).unwrap_or_else(|e| panic!("{iron_path}: {e}")),
+        );
+        assert!(
+            iron_tag.contains("minecraft:iron_ingot"),
+            "c:ingots/iron tag must hold minecraft:iron_ingot: {iron_tag}"
+        );
+        // The netherite paxel stays the smithing transform it already was.
+        let netherite = squash(&recipe_text("recipe/netherite_paxel.json"));
+        assert!(
+            netherite.contains("\"type\":\"minecraft:smithing_transform\"")
+                && netherite.contains("\"base\":\"mekanismtools:diamond_paxel\""),
+            "netherite paxel smithing recipe changed: {netherite}"
+        );
+    }
+
     #[test]
     fn the_materials_carry_the_jars_harvest_tiers() {
         let gate = |material: &str| {

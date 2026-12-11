@@ -172,11 +172,19 @@ INCORRECT_FOR = {
 CONVENTION_TAGS = {
     "data/c/tags/item/rods/wooden.json": ["minecraft:stick"],
     "data/c/tags/item/gems/lapis.json": ["minecraft:lapis_lazuli"],
+    # Steel's rod slot is an iron ingot, not a stick (jar steel recipes, R =
+    # `#c:ingots/iron`); without this member the steel paxel can never match.
+    "data/c/tags/item/ingots/iron.json": ["minecraft:iron_ingot"],
 }
 
 # Recipes whose custom types no vanilla reader knows, or whose result item the
 # parent Mekanism port does not register. Recorded in notes.md, not carried.
-SKIP_RECIPE_TYPES = {"mekanismtools:paxel", "mekanismtools:banner_shield"}
+# (`mekanismtools:paxel` is NOT skipped: upstream's PaxelRecipe wraps a
+# ShapedRecipe, so its pattern/key/result translate 1:1 to
+# `minecraft:crafting_shaped` — see rewrite_recipe and notes.md gap 3. Its
+# assemble() durability scaling for damaged component tools has no shaped
+# equivalent and is recorded as blocked there.)
+SKIP_RECIPE_TYPES = {"mekanismtools:banner_shield"}
 
 
 def build_plan(res: Path):
@@ -327,7 +335,12 @@ def rewrite_recipe(name: str, recipe: dict) -> dict | None:
     kind = recipe.get("type", "")
     if kind in SKIP_RECIPE_TYPES:
         return None
-    if kind == "minecraft:crafting_shaped":
+    if kind in ("minecraft:crafting_shaped", "mekanismtools:paxel"):
+        # The paxel type wraps a shaped recipe upstream (pattern APS / R / R:
+        # the material's axe + pickaxe + shovel, then two rods — iron ingots
+        # for steel). Only the type name differs in data; the durability
+        # scaling in its assemble() is not expressible here (notes.md gap 3).
+        recipe["type"] = "minecraft:crafting_shaped"
         recipe["key"] = {k: rewrite_ingredient(v) for k, v in recipe["key"].items()}
         return recipe
     if kind == "minecraft:smithing_transform":

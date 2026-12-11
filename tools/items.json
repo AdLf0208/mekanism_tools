@@ -5,9 +5,9 @@
     "items": 72,
     "models": 66,
     "paxels": 12,
-    "recipes": 65,
+    "recipes": 76,
     "shields": 6,
-    "skipped_recipes": 22,
+    "skipped_recipes": 11,
     "textures": 66,
     "tool_items": 30,
     "trim_models_skipped": 240
@@ -668,24 +668,13 @@
     "data/mekanismtools/recipe/banner_shield.json",
     "data/mekanismtools/recipe/bronze/nugget_from_blasting.json",
     "data/mekanismtools/recipe/bronze/nugget_from_smelting.json",
-    "data/mekanismtools/recipe/bronze/tools/paxel.json",
-    "data/mekanismtools/recipe/diamond_paxel.json",
-    "data/mekanismtools/recipe/gold_paxel.json",
-    "data/mekanismtools/recipe/iron_paxel.json",
-    "data/mekanismtools/recipe/lapis_lazuli/tools/paxel.json",
     "data/mekanismtools/recipe/osmium/nugget_from_blasting.json",
     "data/mekanismtools/recipe/osmium/nugget_from_smelting.json",
-    "data/mekanismtools/recipe/osmium/tools/paxel.json",
     "data/mekanismtools/recipe/refined_glowstone/nugget_from_blasting.json",
     "data/mekanismtools/recipe/refined_glowstone/nugget_from_smelting.json",
-    "data/mekanismtools/recipe/refined_glowstone/tools/paxel.json",
     "data/mekanismtools/recipe/refined_obsidian/nugget_from_blasting.json",
     "data/mekanismtools/recipe/refined_obsidian/nugget_from_smelting.json",
-    "data/mekanismtools/recipe/refined_obsidian/tools/paxel.json",
     "data/mekanismtools/recipe/steel/nugget_from_blasting.json",
-    "data/mekanismtools/recipe/steel/nugget_from_smelting.json",
-    "data/mekanismtools/recipe/steel/tools/paxel.json",
-    "data/mekanismtools/recipe/stone_paxel.json",
-    "data/mekanismtools/recipe/wood_paxel.json"
+    "data/mekanismtools/recipe/steel/nugget_from_smelting.json"
   ]
 }

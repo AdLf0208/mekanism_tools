@@ -127,7 +127,7 @@ Vanilla paxels use their own material (`wooden`, `stone`, `iron`, `golden`,
 
 | Skipped | Why |
 |---|---|
-| 11 `mekanismtools:paxel` recipes | custom recipe type no vanilla reader knows (paxels come by `/give`; the netherite paxel keeps its vanilla smithing transform) |
+| 11 `mekanismtools:paxel` recipes | **carried in 0.2.3** as shaped recipes (see "Paxel crafting carried (0.2.3)"); at slice 1 they were skipped because the custom type has no vanilla reader |
 | 1 `mekanismtools:banner_shield` recipe | custom type |
 | 10 `mekanism:nugget_*` smelting/blasting recipes | the result item does not exist in the parent port yet (the gold/iron nugget ones **are** carried: vanilla results) |
 | 240 `*_trim` armour models | their `layer1` textures do not exist in 26.3 (a single `*_trim.png` per piece now) |
@@ -287,9 +287,20 @@ textures, or stamped per-material stats), it ships `mekanismtools.hnmod` beside
    `bronze`, `osmium`, `refined_glowstone`, `refined_obsidian`): they load with
    an empty ingredient and never match until the parent port registers those
    ingots (mekanism gap 6). Lapis recipes craft today (the two `c:` tags are
-   written by hand).
-3. **Paxel crafting** (11 `mekanismtools:paxel` recipes) needs a custom recipe
-   type; today paxels come by `/give`.
+   written by hand). **Osmium half closed (evidence-only slice, 2026-12-11 —**
+   see "Osmium cross-mod recipes" below): the parent's delivered package
+   registers `mekanism:ingot_osmium` under `c:ingots/osmium`, and the 10
+   osmium shaped recipes craft with both packages installed. The remaining
+   **45 recipes** (`steel`, `bronze`, `refined_glowstone`,
+   `refined_obsidian`) stay gap 2: the parent zip registers no such ingots
+   (verified in the delivered 0.2.21 and 0.2.22 packages, 2026-12-11;
+   re-verified against the current delivered 0.2.22 bytes in the
+   gap2metals slice below — still all four absent).
+3. **Paxel crafting** — **closed in 0.2.3** (see "Paxel crafting carried
+   (0.2.3)" below): all 11 `mekanismtools:paxel` recipes are carried as
+   shaped recipes. Residue: `blocked(paxel-assemble-durability-scaling)` —
+   recombining damaged tools yields a fresh paxel, not upstream's
+   proportionally damaged one.
 4. **Shields**: the mod's plate texture and the `mekanismtools:blocking`
    item-model property need the client half (`RenderMekanismShieldItem`), and
    the banner-on-shield recipe type is likewise unported.
@@ -762,21 +773,317 @@ rename-preserved as `*.stale-empty-2026-11` (never hand-edited); see
 
 Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
 
+## Osmium cross-mod recipes — both packages in one game (evidence-only slice, 2026-12-11)
+
+Gap 2's osmium half closed, **no package change** (evidence-only ruling
+2026-11-21: the 0.2.2 bytes already shipped the recipes and stamps; this
+slice proves them in a game carrying both delivered packages). Pin
+**Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`**. Delivered package unchanged:
+**192,567 B, sha256
+`63f1474e7cd947708c0ab68c8a33cc4080e1d751742e7144e454af40a54bddd4`**, 401
+entries; `check`/`fits --build 11cd443` exit 0 (`osmium-check-fits.log`;
+`--build nightly` exit 2, no nightly SDK in channel — recorded),
+`verify-sdk-package` 1/1 exit 0. BUILD_LOCAL=1 scoped (as the stats slice):
+local unit ladder, local check/fits, local launcher builds; the package
+build step was not needed (no package change).
+
+**Surface first (`tools/osmium_surface.py`, `osmium-surface.log`, exit 0).**
+Both verdicts read from the delivered zips, not the sibling tree:
+
+- parent `ports/mekanism/mekanism.hmod` as loaded: **298,107 B, sha256
+  `eade8576d7cdc54d349ed2e2f1615a86311c3de962d22e8c66c2260f547e5d9b`**
+  (0.2.21, 460 entries; manifest pin `11cd443…`): `mekanism:ingot_osmium`
+  declaration present (`data/mekanism/horizon/item/ingot_osmium.json`,
+  template `minecraft:gunpowder`) and `c:ingots/osmium` =
+  `{"values":["mekanism:ingot_osmium"]}` — **PRESENT**.
+- this port's 10 osmium shaped recipes present (4 armour, 5 tools,
+  1 shield; `key.I = #c:ingots/osmium` throughout); the 11 osmium item
+  declarations carry `minecraft:repairable: #c:ingots/osmium` and the
+  pickaxe stamps `max_damage 1024` — **PRESENT**. No `blocked(parent-symbol)`.
+
+**Games (all slot-leased, `CARGO_INCREMENTAL=0`).** Tools-only:
+`launcher-game.sh build mekanismtools` → `native-11cd443-2fe6ceff5ccf`
+(`osmium-launcher-build.log`). Both-packages: `tools/build-two-mod.sh`
+(unzips the two **delivered** `.hmod` files into a bundle — the sibling
+source tree is never read as build input — then `native-build`) →
+`native-11cd443-4020549799bb`, "Compiling mekanism (1 of 2), Compiling
+mekanismtools (2 of 2)", `left_out: []` (`osmium-two-mod-build.log`).
+Parent-only: the parent slice's own existing export
+(`~/.cache/horizon-e2e/11cd443/mekanism`, 0.2.21; its packaged manifest and
+the ingot declaration/tag files are byte-identical to the delivered 0.2.21
+zip — checked read-only); never built from this slice.
+
+**In game (parsed, fail-capable; `e2e-osmium-default.log` PASS + `EXIT:0`;
+`e2e-osmium-selftest.log` FAIL + `EXIT:1`).** On the tools-only main game
+the 0.2.2 stats legs stay green (72/72 census, stamped `max_damage`/
+attributes/armour/break-ticks, 24/24 equips, tags, lapis recipes, unknown
+ids). Osmium legs (`tools/craft_osmium.py`):
+- **tools-only phase** (live main game): `give mekanism:ingot_osmium` →
+  count **0** after an attempted give of 3; sticks-only grid → result
+  **null** ("osmium tools-only PASS").
+- **both-packages leg**: 3× `mekanism:ingot_osmium` + 2 sticks →
+  result slot `{"count":1,"durability_left":1024,"item":
+  "mekanismtools:osmium_pickaxe","max_damage":1024,"slot":200}` (parsed);
+  after taking it the grid is empty and inventory counts read
+  ingots **0** / sticks **0** / pickaxe **1** (consumed). The gapped
+  2-ingot control (cells 100,102 — contiguous 2 would be the osmium hoe
+  pattern) stays **empty**. Cheap second family: 5 ingots →
+  `osmium_helmet` ×1, ingots consumed to 0.
+- **parent-only leg** (minimal Overworld launch, no arena): gives its own
+  `mekanism:ingot_osmium` (count **1**), refuses
+  `mekanismtools:osmium_pickaxe` (count **0**).
+- **SELFTEST=1**: steel inversion skipped in osmium mode (echoed); the
+  both-leg expects the iron template's 250 for the crafted osmium pickaxe
+  → `reads 1024/1024, expected 250 (SELFTEST inversion)`, FAIL + `EXIT:1`.
+  No screenshot claim (headless `--offscreen` run; nothing rendered is
+  asserted). The 0.2.2 `repairable: #c:ingots/osmium` stamp now has a
+  member in game (the tag the recipes matched against is the same tag the
+  stamp names; repair-by-anvil use itself is not driven here).
+
+**Harness fixes this slice (no product defect found).** (1) First both-leg
+attempt crashed in the harness script: `held` was null because the crafting
+menu was still open at `select` (and `ctl select` only reaches hotbar
+slots while the crafted pickaxe sits in main-inventory slot 9) — the
+assertion moved to the crafted stack's parsed result-slot fields.
+(2) A tools-only relaunch and a parent-only End launch both flaked under
+machine load ("not ready after 300 seconds" / `dimension: null`): the
+tools-only phase now runs on the live main game and the parent-only leg
+uses a minimal launch. Attempts preserved as
+`osmium-e2e-default-attempt1..5-*.log`; the first invocation also failed
+once on a relative `tools/e2e.sh` path (absolute path required). One slot
+wrapper run hit a concurrent editor's mid-edit syntax error in
+`build-slot.sh` itself; re-run was clean (unit green either way).
+
+**Concurrency disclosure.** While this slice ran, the sibling session
+re-cut the parent package: `ports/mekanism/mekanism.hmod` is now **0.2.22,
+308,185 B, sha256
+`bc2cb07f55e1d88f4dda6a5abcb7d181105746d6b1b4ddaa9a23823dafbc9c73`** —
+byte check read-only: its `ingot_osmium` declaration and `c:ingots/osmium`
+tag entries are byte-identical to the 0.2.21 bytes loaded above, so the
+proof stands for the current delivered parent too; the games above were
+built from the 0.2.21 bytes stated. No bump:
+no recipe/stamp defect was measured, so per the evidence-only ruling this
+slice is **not a new version**; the orchestrator appends nothing for it
+beyond noting the proof on PR #1978 if desired.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/none (no Rust change)
+
+## Gap 2 remaining metals — surface re-check (evidence-only slice, 2026-12-11)
+
+Surface-first re-check of the parent's **current delivered** package for
+the four remaining Gap-2 metals. Pin **Horizon
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`**. BUILD_LOCAL=1 scoped (as the
+osmium slice states it): local unit ladder, local check/fits, local
+launcher build and local e2e (`--offscreen` keeps the e2e local). No
+package build: **no package change, no bump** (evidence-only ruling).
+`ports/mekanism/**` read-only throughout (delivered zip loaded only;
+never edited or built); no publishing/PRs.
+
+**Parent as loaded at slice start:** `ports/mekanism/mekanism.hmod`
+**308,185 B, sha256
+`bc2cb07f55e1d88f4dda6a5abcb7d181105746d6b1b4ddaa9a23823dafbc9c73`**
+(**0.2.22**, 468 entries, manifest pin `11cd443…`). This port:
+**192,567 B, sha256
+`63f1474e7cd947708c0ab68c8a33cc4080e1d751742e7144e454af40a54bddd4`**
+(0.2.2, 401 entries).
+
+**Census (`tools/gap2metals_surface.py`, `gap2metals-surface.log`,
+exit 0)** — per metal: parent ingot declaration, `c:ingots/<metal>`
+tag, this port's pickaxe recipe, pickaxe `max_damage` stamp:
+
+| Metal | Parent ingot decl | `c:ingots/<metal>` tag | Tools pickaxe recipe | Pickaxe `max_damage` | Verdict |
+|---|---|---|---|---:|---|
+| steel | ABSENT (no `ingot_steel`) | ABSENT (no tag file) | PRESENT (`III/ R / R `, `I=#c:ingots/steel`) | 500 | `blocked(parent-symbol: mekanism:ingot_steel)` |
+| bronze | ABSENT | ABSENT | PRESENT (`I=#c:ingots/bronze`) | 375 | `blocked(parent-symbol: mekanism:ingot_bronze)` |
+| refined_glowstone | ABSENT | ABSENT | PRESENT (`I=#c:ingots/refined_glowstone`) | 384 | `blocked(parent-symbol: mekanism:ingot_refined_glowstone)` |
+| refined_obsidian | ABSENT | ABSENT | PRESENT (`I=#c:ingots/refined_obsidian`) | 4096 | `blocked(parent-symbol: mekanism:ingot_refined_obsidian)` |
+
+All four metals: 10 tools recipes each present in the delivered zip, and
+every pickaxe declaration stamps the documented `max_damage` and
+`repairable: #c:ingots/<metal>` — the tools half is complete; only the
+parent ingots (and their tag membership) are missing, exactly as the
+osmium slice measured for 0.2.21. No metal is present, so no
+both-packages craft was attempted (the ingot ids do not exist to give).
+**No defect measured in this port; no bump.**
+
+**Legs green (slot-leased, `CARGO_INCREMENTAL=0`; logs
+`gap2metals-*.log`, copies in `repin-11cd443/`):** unit fmt_exit=0,
+**9 passed**, clippy_exit=0 (0 warnings), carry_exit=0 (stamped-stats +
+jar-census checks) (`gap2metals-unit-local.log`, exit 0); check exit 0
+(`mekanismtools 0.2.2`, 192567 B), fits `--build 11cd443` exit 0
+("11cd443 made for"), fits `--build nightly` exit 2 (no nightly SDK in
+channel — recorded)
+(`gap2metals-check-fits.log`); launcher build
+`native-11cd443-2fe6ceff5ccf` exit 0 (`gap2metals-launcher-build.log`);
+tools-only e2e **PASS + `EXIT:0`** (`gap2metals-e2e-default.log` — the
+0.2.2 stats legs: 72/72 census, stamped `max_damage`/attributes/armour/
+break ticks, 24/24 equips, attack/mining/tags/lapis/unknown; osmium
+both-packages legs not re-run, they were proved on the parent 0.2.21
+bytes whose osmium entries are byte-identical in 0.2.22, see the osmium
+section's concurrency disclosure); SELFTEST inverts the steel pickaxe
+expectation (1561 template vs documented 500) → `max_damage reads '500',
+documented 1561`, **FAIL + `EXIT:1`** (`gap2metals-e2e-selftest.log`);
+`verify-sdk-package` 1/1 exit 0 (`gap2metals-verify-sdk.log`). No
+screenshot claim (headless `--offscreen` runs; nothing rendered is
+asserted).
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review (no Rust change)
+
+## Paxel crafting carried (0.2.3, 2026-12-11)
+
+Gap 3 closed. All 11 `mekanismtools:paxel` recipes are carried as
+`minecraft:crafting_shaped` recipes from the material's own axe +
+pickaxe + shovel, plus 2 sticks (`#c:rods/wooden`) — 2 iron ingots
+(`#c:ingots/iron`) for steel — and proven crafted in game. Pin
+**Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`**. BUILD_LOCAL=1 scoped:
+local unit ladder, local check/fits, local launcher build, local e2e
+(`--offscreen`). No publishing by this slice (orchestrator appends to
+PR #1978); sibling `ports/mekanism/**` read-only.
+
+**Jar audit (`tools/paxel_surface.py` → `paxel-surface.log`, exit 0).**
+Jar `MekanismTools-1.21.1-10.7.19.85.jar` (526,620 B, SHA-1
+`4433b3eec0a5a0bf415d873e710a1cecea5850bc`) ships 11
+`mekanismtools:paxel` recipes, all pattern `["APS"," R "," R "]`
+(A = the material's axe, P = pickaxe, S = shovel — the tools' own
+items, not materials), the 12th paxel recipe (`netherite_paxel`) being
+a vanilla `minecraft:smithing_transform` already carried in 0.2.2.
+Per-recipe verdicts (pattern/key/result abbreviations, full text in
+the surface log): bronze, lapis_lazuli, osmium, refined_glowstone,
+refined_obsidian (modded tools, R=`#c:rods/wooden`), wood, stone,
+iron, gold, diamond (vanilla tools, R=`#c:rods/wooden`) and steel
+(modded tools, R=`#c:ingots/iron`) — every one
+`shaped-translation PRESENT` (plain item ingredients match by id at
+the pin, no component predicate needed; upstream `PaxelRecipe`
+extends a shaped recipe, so pattern/key/result translate 1:1) plus
+the shared residue `blocked(paxel-assemble-durability-scaling)`.
+
+**Two carry fixes this slice.** (1) The steel recipe's R tag
+`#c:ingots/iron` had no member in the port tree, so the recipe could
+never match; the hand-written convention tag
+`data/c/tags/item/ingots/iron.json` (`["minecraft:iron_ingot"]`, the
+same pattern as the existing rods/gems tags) now ships. (2) Upstream
+`PaxelRecipe.assemble()` scales the result's damage by the component
+tools' remaining durability (and refuses a result that rounds to 0
+durability); a static shaped result is always fresh, so recombining
+damaged tools is the recorded deviation — fresh-tool crafting, the
+survival path, is identical. Enchantments on component tools are
+discarded upstream too, so that half matches.
+
+**TDD.** New census test
+`the_eleven_paxel_recipes_are_shaped_from_their_three_tools` failed
+first on the 0.2.2 tree (`bronze/tools/paxel.json: No such file or
+directory`, 0 passed/1 failed, `paxel-red-test.log`) and passes after
+the carry (10 tests: 9 prior + 1 paxel, `paxel-unit-local.log`
+fmt/test/clippy/carry all exit 0; `gen_content.py --check` asserts
+the stamped stats, the jar census and the 72-item Rust census).
+Recipes carried by the generator (`tools/gen_content.py`), not by
+hand: 11 new files under `data/mekanismtools/recipe/` (per-material
+`tools/paxel.json` for the six modded materials, `<tier>_paxel.json`
+for the five vanilla ones) plus the iron-ingot tag; the delivered
+65 → 76 recipes.
+
+**In game (parsed, fail-capable; `paxel-e2e-default.log` PASS +
+`EXIT:0`; `paxel-e2e-selftest.log` FAIL + `EXIT:1`).** All 11 paxels
+crafted through the crafting table (`tools/craft_paxel.py`), every
+case asserting the parsed result slot (id, count 1,
+`max_damage`/`durability_left` = 2× the material's documented uses),
+an empty grid after taking the result, and inventory counts 0 for
+every input: steel 1000 (result slot
+`{"count":1,"durability_left":1000,"item":"mekanismtools:steel_paxel","max_damage":1000,"slot":200}`),
+bronze 750, lapis 256, osmium 2048, refined_glowstone 768,
+refined_obsidian 8192, wood 118, stone 262, iron 500, gold 64,
+diamond 3122. Wrong-combo differentials stay empty: mixed materials
+(steel axe/pickaxe + osmium shovel + 2 iron) → result `null`; wrong
+rod (three steel tools + 2 sticks) → `null`. The stats legs stay
+green in the same run (72/72 census, control game refuses the ids,
+stamped-component read-backs, 24/24 equips, attack/mining/tags/lapis
+recipes, unknown ids). SELFTEST=1 inverts the steel pickaxe
+expectation (1561 template vs documented 500) and fails at the stats
+phase with `FAIL` + `EXIT:1` before the paxel leg, per the harness's
+documented ordering — the `craft_paxel.py` steel inversion
+(1000 → 1561) is the counterfactual in osmium-mode ordering and was
+not reached in this plain run; the parsed 1000 read-back's liveness
+is the stats inversion on the same component mechanism. No
+screenshot claim (headless `--offscreen` run; nothing rendered is
+asserted).
+
+**Osmium legs not re-run in this run (disclosed).** This was a plain
+tools-only run (`OSMIUM_BOTH_GAME` unset). The paxel slice changes no
+osmium recipe or declaration (generator census and `--check` green;
+`verify-sdk-package` confirms the package matches the tree), so the
+osmium both-packages proof on the 0.2.2 bytes stands; the existing
+two-mod export predates 0.2.3. The parent zip also changed
+concurrently during this slice (read-only check at slice end:
+543 entries; still no `ingot_steel`/`ingot_bronze`/
+`ingot_refined_glowstone`/`ingot_refined_obsidian` declarations or
+`c:ingots/<metal>` tags — Gap 2 stays
+`blocked(parent-symbol: mekanism:ingot_<metal>)`).
+
+**Ladder (slot-leased, `CARGO_INCREMENTAL=0`; logs
+`ports/_shared/evidence/mekanismtools/paxel-*.log`, copies in
+`repin-11cd443/`):** unit fmt_exit=0, **10 passed**, clippy_exit=0
+(0 warnings), carry_exit=0 (`paxel-unit-local.log`); package built
+twice byte-identical (`paxel-build1.log`, `paxel-build2.log`);
+check exit 0 (`mekanismtools 0.2.3`, 197,852 B), fits
+`--build 11cd443` exit 0 ("11cd443 made for"), fits
+`--build nightly` exit 2 (no nightly SDK in channel — recorded)
+(`paxel-check-fits.log`); `verify-sdk-package` 1/1 exit 0
+(`paxel-verify-sdk.log`: package matches the tree, runtime
+byte-identical tree↔package `ea1af0cbc7b1`, 413 entries, no packed
+`Cargo.lock`); launcher build `native-11cd443-f7e8409d230b` exit 0
+(`paxel-launcher-build.log`). Package: **197,852 B, sha256
+`d7ddd2b13385fe89298bce9bb314f6a7916ea094b3ed3540907226026aef6be3`**,
+413 entries.
+
+### Changelog (0.2.3)
+
+> **0.2.3 — paxel crafting carried.** The eleven `mekanismtools:paxel`
+> recipes are now shaped recipes from the material's own axe +
+> pickaxe + shovel plus two sticks (two iron ingots for steel, whose
+> hand-written `c:ingots/iron` convention tag now ships so the recipe
+> can match), each proven crafted in game with parsed output and
+> consumed inputs (steel paxel `max_damage` 1000; mixed-materials and
+> wrong-rod controls empty; SELFTEST `EXIT:1`). One deviation:
+> upstream scales a crafted paxel's damage by its component tools'
+> remaining durability — a static shaped result is always fresh, so
+> recombining damaged tools is not proportional
+> (`blocked(paxel-assemble-durability-scaling)`). Everything else is
+> unchanged from 0.2.2 (72 items, stamped stats, 65 prior recipes;
+> 45 of them plus the steel/bronze/glowstone/obsidian tool recipes
+> still need the parent ingots, Gap 2). Package: 413 entries,
+> **197,852 B**, sha256
+> `d7ddd2b13385fe89298bce9bb314f6a7916ea094b3ed3540907226026aef6be3`,
+> check/fits exit 0 at pin `11cd443`. Not published by this slice.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
 ## Next slice
 
-Gap 2, osmium half (`## Gaps (next slices)` above): **"The 55 recipes whose
-ingredient tag has no member (`c:ingots/steel`, `bronze`, `osmium`,
-`refined_glowstone`, `refined_obsidian`): they load with an empty ingredient
-and never match until the parent port registers those ingots"**. The parent
-(`ports/mekanism`) now registers `mekanism:ingot_osmium` under
-`c:ingots/osmium`, so the 10 osmium shaped recipes (4 armour, 5 tools,
-1 shield) are craftable when both packages are installed — but that has
-never been proven in a game carrying both. Next slice: build a game with
-both packages, craft an osmium pickaxe the declared way (3×
-`mekanism:ingot_osmium` + 2 sticks), and assert the parsed output id, the
-ingredients consumed, and `max_damage` 1024 read back — with the same grid
-minus one ingot (or with steel ingots, still unregistered) staying empty as
-the differential. It fits the data tier (no new content; an integration
-proof), and it also proves the 0.2.2 `repairable: #c:ingots/osmium` stamp
-now has a member. Steel/bronze/glowstone/obsidian ingots stay gap 2 until
-the parent registers them; gaps 3–8 follow.
+**Gap 2 re-check at the next parent delivery, then the banner-shield
+recipe audit** (`## Gaps (next slices)` items 2 and 4). Gap 2's four
+metals stay `blocked(parent-symbol: mekanism:ingot_<metal>)` (steel,
+bronze, refined_glowstone, refined_obsidian): re-run the surface
+census (`tools/gap2metals_surface.py` shape) against the parent's
+delivered zip at the next parent delivery first — this slice's
+read-only check (543 entries) still finds none of the four ingot
+declarations or `c:ingots/<metal>` tags, osmium present. If a metal
+lands, rebuild the two-mod game from the two delivered zips and
+prove it in game the osmium leg's exact shape: craft the metal's
+pickaxe from 3 ingots + 2 sticks (parsed result id/count/
+`max_damage`, inputs consumed, gapped control empty), the paxel
+craft re-checked in the same run (steel paxel 1000 parsed). In
+parallel, audit the jar's one remaining custom recipe,
+`mekanismtools:banner_shield` (`data/mekanismtools/recipe/
+banner_shield.json` carries only `type` + `category` — its
+pattern/ingredients live in upstream code): surface-first verdict
+against the pin's recipe/component surface (a shaped shield+banner
+translation plus a banner-pattern component stamp, or
+`blocked(<symbol>)` with the legs green), and craft a decorated
+shield in game only if a faithful translation exists, asserting the
+parsed output id and its pattern component. Armour trims (240
+models), advancements/translations and glowstone piglin neutrality
+(`blocked(no piglin-neutrality component/tag read at pin)`) stay
+deferred behind those.
