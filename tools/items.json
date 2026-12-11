@@ -5,9 +5,9 @@
     "items": 72,
     "models": 66,
     "paxels": 12,
-    "recipes": 76,
+    "recipes": 82,
     "shields": 6,
-    "skipped_recipes": 11,
+    "skipped_recipes": 10,
     "textures": 66,
     "tool_items": 30,
     "trim_models_skipped": 240
@@ -665,7 +665,6 @@
   "jar": "MekanismTools-1.21.1-10.7.19.85.jar",
   "jar_sha1": "4433b3eec0a5a0bf415d873e710a1cecea5850bc",
   "skipped_recipes": [
-    "data/mekanismtools/recipe/banner_shield.json",
     "data/mekanismtools/recipe/bronze/nugget_from_blasting.json",
     "data/mekanismtools/recipe/bronze/nugget_from_smelting.json",
     "data/mekanismtools/recipe/osmium/nugget_from_blasting.json",

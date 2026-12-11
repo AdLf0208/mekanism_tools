@@ -43,6 +43,13 @@
 #      mixed-materials and wrong-rod steel controls that stay empty
 #      (tools/craft_paxel.py; SELFTEST=1 inverts the steel paxel's
 #      documented 1000 to the diamond template's 1561 and must fail);
+#   8c. all six banner-shield recipes decorate the bare material shield
+#      with a patterned banner (parsed output id/count/shield
+#      max_damage and the result's pattern components, banner
+#      consumed), with already-decorated / stick / three-stack /
+#      shield-alone controls that stay empty (tools/craft_banner.py;
+#      this leg runs before the stats phase, so its SELFTEST=1
+#      pattern inversion is the first failure in a plain SELFTEST run);
 #   9. unknown mekanismtools ids are refused by `give`.
 #
 # SELFTEST=1 inverts one stamped expectation in the stats phase (the steel
@@ -52,7 +59,10 @@
 # the paxel leg then inverts the crafted steel paxel's documented 1000 to
 # 1561 and fails in the main game, before the osmium both-game leg (whose
 # own 1024-vs-250 inversion is the counterfactual when the paxel leg is
-# not in SELFTEST).
+# not in SELFTEST). The banner-shield leg runs before the stats phase, so
+# in a plain SELFTEST=1 run its pattern-layer inversion (steel shield
+# expected to carry minecraft:skull, given minecraft:cross) is the first
+# failure — the pattern-component read-back is live either way.
 #
 # Osmium cross-mod legs (optional, all must be set to run):
 #   OSMIUM_BOTH_GAME=<game with BOTH delivered packages>  (tools/build-two-mod.sh)
@@ -429,6 +439,26 @@ if unknown:
 print(f"creative tab mekanismtools:all lists all {len(items)} items in order")
 PY
 echo "creative tab lists all 72 items"
+
+# ------------------------------------------------------------- banner shield
+# Before the stats phase, deliberately: SELFTEST=1 then inverts the pattern
+# expectation in this leg and fails here (FAIL + EXIT:1), instead of the
+# stats phase's pickaxe inversion masking it. The leg tps the player to its
+# crafting table at 6 80 2; the tp back below restores the arena position
+# the mining phases measure from.
+say "craft all six banner shields from a patterned banner + the bare shield"
+ensure_playing "the banner shield recipe check"
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "tp @s 5.5 80 2.5" >/dev/null
+end "setblock 6 80 2 minecraft:crafting_table"
+ctl wait 5 >/dev/null
+SELFTEST=$SELFTEST python3 "$PORT/tools/craft_banner.py" "$SOCK" "$CTL" 6 80 2 || fail "the banner shield recipe check failed"
+ctl tp 0.5 80 2.5 >/dev/null
+ctl wait 5 >/dev/null
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 2 >/dev/null
 
 # ------------------------------------------------------------ stamped stats
 # The documented per-material figures (0.2.2) stamped as components, read
@@ -823,4 +853,4 @@ else
     echo "OSMIUM_BOTH_GAME unset: osmium cross-mod legs skipped (plain tools-only run)"
 fi
 
-echo "PASS: 72/72 items give, the creative tab lists all 72, documented stats read back parsed (max_damage, attribute modifiers, armour totals, break-tick speeds), 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, all eleven paxels craft from their three component tools with parsed output and consumed inputs (mixed-materials and wrong-rod steel controls empty), unknown ids are refused${OSMIUM_EXTRA}"
+echo "PASS: 72/72 items give, the creative tab lists all 72, documented stats read back parsed (max_damage, attribute modifiers, armour totals, break-tick speeds), 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, all eleven paxels craft from their three component tools with parsed output and consumed inputs (mixed-materials and wrong-rod steel controls empty), all six banner shields decorate from a patterned banner with the pattern components on the parsed result and the banner consumed (already-decorated, stick, three-stack and shield-alone controls empty), unknown ids are refused${OSMIUM_EXTRA}"

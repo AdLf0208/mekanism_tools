@@ -183,8 +183,13 @@ CONVENTION_TAGS = {
 # ShapedRecipe, so its pattern/key/result translate 1:1 to
 # `minecraft:crafting_shaped` — see rewrite_recipe and notes.md gap 3. Its
 # assemble() durability scaling for damaged component tools has no shaped
-# equivalent and is recorded as blocked there.)
-SKIP_RECIPE_TYPES = {"mekanismtools:banner_shield"}
+# equivalent and is recorded as blocked there. `mekanismtools:banner_shield`
+# is likewise NOT skipped since 0.2.4: upstream's MekBannerShieldRecipe is a
+# CustomRecipe whose rule (one banner + one bare mek shield -> the shield
+# carrying the banner's pattern layers and base colour) is exactly vanilla's
+# `minecraft:crafting_special_shielddecoration`, expanded below to one recipe
+# per material shield — see generate() and notes.md "Banner-shield crafting
+# carried (0.2.4)".)
 
 
 def build_plan(res: Path):
@@ -333,8 +338,6 @@ def rewrite_ingredient(value):
 
 def rewrite_recipe(name: str, recipe: dict) -> dict | None:
     kind = recipe.get("type", "")
-    if kind in SKIP_RECIPE_TYPES:
-        return None
     if kind in ("minecraft:crafting_shaped", "mekanismtools:paxel"):
         # The paxel type wraps a shaped recipe upstream (pattern APS / R / R:
         # the material's axe + pickaxe + shovel, then two rods — iron ingots
@@ -443,6 +446,28 @@ def generate(jar: Path, out: Path, res: Path) -> dict:
     for entry in sorted(x for x in names
                         if x.startswith("data/mekanismtools/recipe/") and x.endswith(".json")):
         recipe = json.loads(archive.read(entry))
+        if recipe.get("type") == "mekanismtools:banner_shield":
+            # The jar carries only type+category (a SimpleCraftingRecipeSerializer
+            # over MekBannerShieldRecipe, a CustomRecipe): one banner + one bare
+            # mek shield -> that shield carrying the banner's pattern layers and
+            # base colour. That is vanilla's crafting_special_shielddecoration
+            # rule field for field, but a vanilla-shaped result names one shield
+            # id, so the one jar recipe expands to one recipe per material
+            # shield, each mirroring vanilla's shield_decoration.json.
+            for material, _tier, _armour in MATERIALS:
+                shield = f"mekanismtools:{material}_shield"
+                write_json(
+                    out / f"data/mekanismtools/recipe/banner_shield_{material}.json",
+                    {
+                        "type": "minecraft:crafting_special_shielddecoration",
+                        "category": "misc",
+                        "banner": "#minecraft:banners",
+                        "target": shield,
+                        "result": {"id": shield},
+                    },
+                )
+                carried_recipes += 1
+            continue
         rewritten = rewrite_recipe(entry, recipe)
         if rewritten is None:
             skipped.append(entry)

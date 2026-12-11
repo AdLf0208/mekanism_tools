@@ -301,9 +301,11 @@ textures, or stamped per-material stats), it ships `mekanismtools.hnmod` beside
    shaped recipes. Residue: `blocked(paxel-assemble-durability-scaling)` —
    recombining damaged tools yields a fresh paxel, not upstream's
    proportionally damaged one.
-4. **Shields**: the mod's plate texture and the `mekanismtools:blocking`
-   item-model property need the client half (`RenderMekanismShieldItem`), and
-   the banner-on-shield recipe type is likewise unported.
+4. **Shields**: the banner-on-shield recipe is **carried in 0.2.4** (see
+   "Banner-shield crafting carried (0.2.4)" below). Residue: the mod's plate
+   texture and the `mekanismtools:blocking` item-model property need the
+   client half (`RenderMekanismShieldItem`); shields still render as vanilla
+   shields.
 5. **Armour trims** (240 models) — a `minecraft:select` item definition per
    piece once the 26.3 palette scheme is confirmed.
 6. **Advancements** (6) and **translations** (80 lang files) are not carried.
@@ -1060,30 +1062,158 @@ byte-identical tree↔package `ea1af0cbc7b1`, 413 entries, no packed
 
 Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
 
+## Banner-shield crafting carried (0.2.4, 2026-12-12)
+
+The jar's one remaining custom recipe is carried. Pin **Horizon
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`**. BUILD_LOCAL=1 scoped: local
+unit ladder, local package builds (`cargo horizon-mod build`), local
+check/fits, local launcher build, local e2e (`--offscreen`). No publishing
+by this slice (orchestrator appends 0.2.4 to PR #1978); sibling
+`ports/mekanism/**` read-only (delivered zip loaded only, for the Gap-2
+census).
+
+**Jar audit (`tools/bannershield_surface.py` →
+`bannershield-surface.log`, exit 0).** The jar recipe
+`data/mekanismtools/recipe/banner_shield.json` is only
+`{"type":"mekanismtools:banner_shield","category":"misc"}`: the serializer
+is a `SimpleCraftingRecipeSerializer` over `MekBannerShieldRecipe`
+(upstream tag `v1.21.1-10.7.19.85`, commit
+`a00109e4856fd38b9c5b3dd7f22ce4a59cd65a80`, read for behaviour only;
+`ToolsRecipeSerializers.java:20`, datagen at `ToolsRecipeProvider.java:110`).
+That class is a `CustomRecipe` (`MekBannerShieldRecipe.java:17`): `matches`
+(`:24-48`) requires exactly one `BannerItem` and one `ItemMekanismShield`
+stack and nothing else, and refuses a shield whose
+`minecraft:banner_patterns` layers are non-empty; `canCraftInDimensions`
+is `width * height >= 2` (`:74-76`); `assemble` (`:52-71`) copies the
+shield stack and sets `minecraft:banner_patterns` from the banner and
+`minecraft:base_color` from the banner item's colour. The six
+`ItemMekanismShield` instances are exactly the six material shields.
+
+**Pin surface verdict.** A shaped translation would be unfaithful (its
+static result cannot copy an arbitrary banner's pattern layers/base
+colour), but the pin's `minecraft:crafting_special_shielddecoration` is
+the same rule field for field: it parses `banner`/`target`/`result`
+(`crates/horizon-client/src/crafting.rs:1884-1892`), matches exactly two
+stacks — one banner (with a banner colour) and one target with empty
+pattern layers (`:747-770`) — and assembles onto `result.over(shield, 0)`
+with the banner's layers and base colour (`:1019-1041`), preserving the
+input shield's damage/components as upstream's `copy()` does. Because a
+vanilla-shaped result names one shield id (`Template.over`, `:159`), the
+one jar recipe is carried as **six recipes**, one per material shield,
+each mirroring vanilla 26.3's own `shield_decoration.json`
+(`banner: "#minecraft:banners"`, `target`/`result` the material shield):
+`data/mekanismtools/recipe/banner_shield_<material>.json`, generator-written
+with `"category": "misc"` kept from the jar. Delivered recipes 76 → 82.
+
+**TDD.** New census test
+`the_banner_shield_recipes_decorate_each_material_shield` failed first on
+the 0.2.3 tree (`banner_shield_bronze.json: No such file or directory`,
+10 passed/1 failed, slot exit 101, `bannershield-red-test.log`) and passes
+after the carry (11 tests: 10 prior + 1 banner-shield,
+`bannershield-unit-local.log`: fmt_exit=0, clippy_exit=0 with 0 warnings,
+carry_exit=0 — stamped stats, jar census, 72-item Rust census, and
+`gen_content.py --check` tree-match).
+
+**In game (parsed, fail-capable; `bannershield-e2e-default.log` PASS +
+`EXIT:0`).** All six shields decorated through the crafting table
+(`tools/craft_banner.py`): the banner is given with an explicit
+`minecraft:banner_patterns` layer (distinct pattern/colour per material,
+so a static result could not pass), every case asserting the parsed
+result slot (id, count 1, documented shield `max_damage`/`durability_left`:
+steel 448, bronze 403, lapis_lazuli 224, osmium 672, refined_glowstone 381,
+refined_obsidian 1680), the result stack's `components` SNBT carrying that
+banner's pattern layer and base colour verbatim (e.g. steel:
+`{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:cross"}],"minecraft:base_color":"red"}`),
+an empty grid after taking the result, and the banner consumed (inventory
+count 0). Differentials stay empty: an already-decorated steel shield +
+patterned banner → `null`; shield + stick → `null`; shield + banner +
+dirt (three stacks) → `null`; shield alone → `null`. The banner leg runs
+before the stats phase in `tools/e2e.sh`, so `SELFTEST=1` genuinely
+inverts here: expecting `minecraft:skull` on the steel shield →
+`FAIL ... components do not carry the pattern layer 'minecraft:skull'`
+against the given cross layer, **FAIL + `EXIT:1`**
+(`bannershield-e2e-selftest.log`). The stats/paxel/lapis legs stay green
+in the same default run (72/72 census, control game refuses the ids,
+stamped-component read-backs, 24/24 equips, attack/mining/tags, all eleven
+paxels). No screenshot claim (headless `--offscreen` run; nothing rendered
+is asserted). One harness attempt failed on a multi-component give SNBT
+for the already-decorated control (`Invalid ID` at the second component);
+the control now gives non-empty `banner_patterns` only — the decorated
+state both recipes refuse — preserved as
+`bannershield-e2e-default-attempt1.log`.
+
+**Gap 2 re-check (rides along).** Parent delivered bytes **did** change
+since the paxel slice: `ports/mekanism/mekanism.hmod` is now **0.2.23,
+337,695 B, sha256
+`5628908ae3aca756e21641983420831b855ed860f9dd9e42cb2d81967dfc07a8`** (543
+entries; was 0.2.22/`bc2cb07f…` at the gap2metals slice). Census
+(`tools/gap2metals_surface.py` + the census section of
+`bannershield-surface.log`): still no `ingot_steel`, `ingot_bronze`,
+`ingot_refined_glowstone` or `ingot_refined_obsidian` declaration and no
+`c:ingots/<metal>` tag — all four stay
+`blocked(parent-symbol: mekanism:ingot_<metal>)`, and their pickaxe recipes
+remain present-but-uncraftable. No Gap-2 metal landed, so no both-packages
+craft leg was attempted (per the brief's condition); the osmium
+both-packages proof stands on its recorded bytes.
+
+**Ladder (slot-leased, `CARGO_INCREMENTAL=0`; logs
+`ports/_shared/evidence/mekanismtools/bannershield-*.log`, copies in
+`repin-11cd443/`):** unit fmt_exit=0, **11 passed**, clippy_exit=0
+(0 warnings), carry_exit=0 (`bannershield-unit-local.log`); package built
+twice byte-identical (`bannershield-build1.log`, `bannershield-build2.log`):
+**200,160 B, sha256
+`ff99b1320a7c3eb55e0786f72e91c9695bb83a9bd9695857adf0c6b93890e813`**,
+419 entries, no packed `Cargo.lock`; check exit 0 (`mekanismtools 0.2.4`,
+200160 B), fits `--build 11cd443` exit 0 ("11cd443 made for"), fits
+`--build nightly` exit 2 (no nightly SDK in channel — recorded)
+(`bannershield-check-fits.log`); `verify-sdk-package` 1/1 exit 0
+(`bannershield-verify-sdk.log`: package matches the tree, runtime
+byte-identical tree↔package `b3a159fd26cc`, 419 entries); launcher build
+`native-11cd443-d62557e1466e` exit 0 (`bannershield-launcher-build.log`).
+
+### Changelog (0.2.4)
+
+> **0.2.4 — banner-shield crafting carried.** The jar's one
+> `mekanismtools:banner_shield` custom recipe (one banner + one bare
+> material shield) is now six `crafting_special_shielddecoration` recipes,
+> one per material shield, mirroring vanilla's shield-decoration rule:
+> the banner is consumed and its pattern layers and base colour are
+> copied onto the shield (each of the six proven crafted in game with a
+> distinct given pattern, parsed result components, and empty
+> already-decorated/stick/three-stack/shield-alone controls; SELFTEST
+> `EXIT:1`). The shields' custom plate renderer and blocking model still
+> need the client half, and 45 recipes still need the parent ingots
+> (Gap 2; parent 0.2.23 census unchanged for the four metals). Package:
+> 419 entries, **200,160 B**, sha256
+> `ff99b1320a7c3eb55e0786f72e91c9695bb83a9bd9695857adf0c6b93890e813`,
+> check/fits exit 0 at pin `11cd443`. Not published by this slice.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
 ## Next slice
 
-**Gap 2 re-check at the next parent delivery, then the banner-shield
-recipe audit** (`## Gaps (next slices)` items 2 and 4). Gap 2's four
-metals stay `blocked(parent-symbol: mekanism:ingot_<metal>)` (steel,
-bronze, refined_glowstone, refined_obsidian): re-run the surface
-census (`tools/gap2metals_surface.py` shape) against the parent's
-delivered zip at the next parent delivery first — this slice's
-read-only check (543 entries) still finds none of the four ingot
-declarations or `c:ingots/<metal>` tags, osmium present. If a metal
-lands, rebuild the two-mod game from the two delivered zips and
-prove it in game the osmium leg's exact shape: craft the metal's
-pickaxe from 3 ingots + 2 sticks (parsed result id/count/
-`max_damage`, inputs consumed, gapped control empty), the paxel
-craft re-checked in the same run (steel paxel 1000 parsed). In
-parallel, audit the jar's one remaining custom recipe,
-`mekanismtools:banner_shield` (`data/mekanismtools/recipe/
-banner_shield.json` carries only `type` + `category` — its
-pattern/ingredients live in upstream code): surface-first verdict
-against the pin's recipe/component surface (a shaped shield+banner
-translation plus a banner-pattern component stamp, or
-`blocked(<symbol>)` with the legs green), and craft a decorated
-shield in game only if a faithful translation exists, asserting the
-parsed output id and its pattern component. Armour trims (240
-models), advancements/translations and glowstone piglin neutrality
-(`blocked(no piglin-neutrality component/tag read at pin)`) stay
-deferred behind those.
+**Gap 2 re-check at the next parent delivery, then the armour-trim audit**
+(`## Gaps (next slices)` items 2 and 5). Gap 2's four metals stay
+`blocked(parent-symbol: mekanism:ingot_<metal>)` (steel, bronze,
+refined_glowstone, refined_obsidian): re-run the surface census
+(`tools/gap2metals_surface.py` / the census in
+`tools/bannershield_surface.py`) against the parent's delivered zip at
+the next parent delivery first — this slice read parent **0.2.23**
+(337,695 B, sha256 `5628908a…07a8`, 543 entries) and still found none of
+the four ingot declarations or `c:ingots/<metal>` tags. If a metal lands,
+rebuild the two-mod game from the two delivered zips and prove it in game
+the osmium leg's exact shape: craft the metal's pickaxe from 3 ingots +
+2 sticks (parsed result id/count/`max_damage`, inputs consumed, gapped
+control empty), a paxel craft re-checked in the same run (steel paxel
+1000 parsed). In parallel, audit the 240 `*_trim` armour models (gap
+item 5) against the pin's 26.3 palette scheme: surface-first verdict on a
+`minecraft:select` item definition per armour piece, or `blocked(<symbol>)`
+with the legs green; if faithful, prove it in game by applying a trim
+(smithing template + piece + material) and asserting the parsed result's
+`minecraft:trim` component (pattern + material) with inputs consumed and
+a wrong-template differential empty. The shield client half
+(`RenderMekanismShieldItem` plate texture + `mekanismtools:blocking`
+property, gap item 4 residue), advancements/translations and glowstone
+piglin neutrality (`blocked(no piglin-neutrality component/tag read at
+pin)`) stay deferred behind those.

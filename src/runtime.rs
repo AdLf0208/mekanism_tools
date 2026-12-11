@@ -816,6 +816,38 @@ mod tests {
     }
 
     #[test]
+    fn the_banner_shield_recipes_decorate_each_material_shield() {
+        // The jar's one `mekanismtools:banner_shield` custom recipe
+        // (MekBannerShieldRecipe: one banner + one bare mek shield, the
+        // banner's pattern layers and base colour copied onto the
+        // shield) is carried as one vanilla
+        // `crafting_special_shielddecoration` recipe per material
+        // shield, mirroring vanilla's own shield_decoration recipe.
+        for (material, _, _) in MATERIALS {
+            let rel = format!("recipe/banner_shield_{material}.json");
+            let text = squash(&recipe_text(&rel));
+            for want in [
+                "\"type\":\"minecraft:crafting_special_shielddecoration\"",
+                "\"banner\":\"#minecraft:banners\"",
+                "\"category\":\"misc\"",
+            ] {
+                assert!(text.contains(want), "{rel}: missing {want} in {text}");
+            }
+            let shield = format!("mekanismtools:{material}_shield");
+            let want_target = format!("\"target\":\"{shield}\"");
+            assert!(
+                text.contains(&want_target),
+                "{rel}: missing {want_target} in {text}"
+            );
+            let want_result = format!("\"id\":\"{shield}\"");
+            assert!(
+                text.contains(&want_result),
+                "{rel}: missing result {want_result}"
+            );
+        }
+    }
+
+    #[test]
     fn the_materials_carry_the_jars_harvest_tiers() {
         let gate = |material: &str| {
             INCORRECT_FOR
