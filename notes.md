@@ -549,3 +549,95 @@ migration only moved them into the new package.
 > No 0.2.0 in-game run: the launcher is not installed in this environment.
 
 Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port,rust-review
+
+## Recut to pin 11cd443 (0.2.1, 2026-12-11)
+
+Old-port recut wave (owner ruling 2026-12-11): this port was frozen at retired
+pin `0b14f8a` (every `sdk-0a875da…` asset answers HTTP 404, so 0.2.0 cannot be
+rebuilt). Re-cut at the campaign pin **Horizon
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** via
+`repin-port.sh mekanismtools --bump patch --apply` (dry-run saved first):
+only the manifest `version` (0.2.0→0.2.1) and `[native] horizon` lines moved;
+`Cargo.toml` version bumped in step. `src/runtime.rs` is byte-identical
+(SHA-256 `e355bad90d31…`, verify-sdk-package confirms) and the 393 carried
+assets/data files are unchanged — `tools/gen_content.py --check` stays green
+("content tree matches the jar census", "Rust census: 72 item ids match the
+jar"). No defect was found at the new pin, so no TDD fix was needed; the
+additive API delta (0b14f8a→11cd443) forced no glue change (empty `Hooks`).
+
+All evidence above from pins `1d63e0a`/`0b14f8a` is **historical**. The new
+ladder (all through `build-slot.sh`, `CARGO_INCREMENTAL=0`, logs in
+`ports/_shared/evidence/mekanismtools/recut-*.log`):
+
+| Step | Result |
+|---|---|
+| fmt / tests / clippy / carry (`tools/unit.sh`) | fmt_exit=0, **8 passed**, clippy_exit=0 0 warnings, carry_exit=0 (`recut-unit.log`) |
+| build ×2 | byte-identical, **176,049 B**, sha256 `8c7fe894f958ec72c67bfd300259d6b71e4954c6aec4242132bbf0bcd3a13ee2`, 0 packed Cargo.lock, 401 entries (`recut-build-slot.log`) |
+| check | exit 0: `mekanismtools 0.2.1 (native-mod, format native-1/11cd443…/e59da909…, for 26.3)`, 176,049 B (`recut-check-fits.log`, `--json` ok:true) |
+| fits | `--build 11cd443` → "11cd443 made for", exit 0 (`recut-fits.log`); `--build nightly`/`--horizon <sha>` exit 2 (no nightly SDK in channel) |
+| launcher build | `native-11cd443-822e50491e8e built`, game at `~/.cache/horizon-e2e/11cd443/mekanismtools` (`recut-launcher-build.log`) |
+
+Disclosure: one bare `cargo horizon-mod build` pair ran before the slot build
+and was discarded; the recorded ×2 is the slot run (same sha).
+
+### First in-game run at this pin — gap 9 closed
+
+The 0.2.0 migration recorded "No in-game run at 0.2.0" (gap 9) because
+`horizon-launcher` was not installed. It is now (shared launcher 0.2.92), and
+`tools/e2e.sh` ran on the launcher-built 0.2.1 game with `CONTROL_GAME` = the
+unmodified shared `11cd443` game:
+
+- **control leg**: both sampled gives refused, inventory empty
+  ("without the package: both gives were refused") — the ids come from this package.
+- **census**: 72/72 items give-able (parsed per-id inventory counts), creative
+  tab `mekanismtools:all` lists all 72 in generator order.
+- **armour**: 24/24 pieces equip into their own slot and read back.
+- **attack differential**: steel_sword 6.888 hp vs stick 0.940 hp (parsed before/after).
+- **mining**: steel pickaxe breaks stone in 6 ticks, drops cobblestone, wears
+  exactly 1; paxel breaks an oak log in 13 ticks while the pickaxe times out at
+  16 (axe rule); paxel breaks dirt in 2 ticks (shovel rule).
+- **tags**: pickaxe ∈ `#minecraft:pickaxes`, sword ∈ `#minecraft:swords`,
+  helmet ∈ `#minecraft:head_armor`, pickaxe ∉ `#minecraft:swords`.
+- **recipes**: 3 lapis + 2 sticks → 1 lapis pickaxe (ingredients consumed,
+  output parsed from the crafting result), 5 lapis → 1 lapis helmet, with four
+  empty controls (gapped, coal, wrong-rod, shifted) — `recipe PASS` in the log.
+- **unknown ids refused**: `mekanismtools:not_a_tool`, `mekanismtools:steel_paxel_extra`.
+
+Default leg `PASS` + `EXIT:0` (`recut-e2e-default.log`); `SELFTEST=1` leg
+fails at the deliberately false equip assertion with `EXIT:1`
+(`recut-e2e-selftest.log`) — the read-back is live. No screenshot claim (headless
+run; data tier, no rendered output asserted).
+
+Stale 0-byte logs from 2026-11 (`fmt.log`, `lock.log`, `sdk-fmt.log`) were
+rename-preserved as `*.stale-empty-2026-11` (never hand-edited); see
+`recut-stale-logs.txt`. Fresh fmt evidence: `recut-unit.log` fmt_exit=0.
+
+### Changelog (0.2.1)
+
+> **0.2.1 — recut to pin `11cd443`.** Version bump only in behaviour terms:
+> same 72 items, same 393 carried files byte-for-byte, same byte-identical
+> `runtime.rs` census (8 tests). What changed: the `[native]` pin moved from
+> retired `0b14f8a` (assets 404, unbuildable) to `11cd4438…` so the package
+> builds again, SDK `check`/`fits` pass at the new pin, and the package now has
+> a proven in-game run at this pin (72/72 gives, control refuses, lapis recipes
+> craft with ingredients consumed, SELFTEST exits 1). Package: 401 entries,
+> **176,049 B**, sha256 `8c7fe894…3ee2`. Same limitations as 0.2.0: paxels
+> creative/give only, template stats, vanilla shields, 55 of 65 recipes need
+> the Mekanism parent ingots. Not published by this slice.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Next slice
+
+Gap 1 in order (`## Gaps (next slices)` above): **"Per-material stat numbers
+(durability, speed, damage, armour, enchantability) — see deviation 1; needs
+the documented table stamped as components, and an in-game check per family."**
+Next slice: stamp the documented per-material figures as item components
+(`minecraft:max_damage`, `minecraft:tool`, `minecraft:attribute_modifiers`) for
+the 72 items, TDD-red-first against the current template stats, and prove in
+game — e.g. steel pickaxe break-time/durability and steel sword damage parsed
+from `ctl` replies against the documented numbers, with a vanilla-template
+control (diamond/iron equivalents) as the differential. It fits the data tier
+(components are declarations, no new hook) and closes the largest recorded
+deviation; gaps 2–8 stay open in order after it.

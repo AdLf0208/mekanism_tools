@@ -8,7 +8,7 @@
 #
 # Cargo's name and version are not the mod's identity: horizon-mod.toml is.
 name = "mekanismtools"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "MIT"
 description = "Mekanism: Tools for Horizon, slice 1: the 72 items, data tier"

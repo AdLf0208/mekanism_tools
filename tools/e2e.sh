@@ -63,7 +63,7 @@ CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
 PORT=$CLONE/ports/mekanismtools
 # The control client is protocol-compatible per Horizon revision; override CTL
 # with the one built from the same SDK build as GAME if a run says otherwise.
-CTL=${CTL:-$CLONE/ports/_shared/bin/horizon-1d63e0a5/horizon-ctl}
+CTL=${CTL:-$CLONE/ports/_shared/bin/horizon-11cd443/horizon-ctl}
 # A 0.2.0 package is compiled into the client by the launcher, so GAME must be
 # the `horizon-client` the launcher built WITH this package; there is no folder
 # to load instead. Empty means "not runnable here", never "use something else".
