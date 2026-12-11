@@ -316,6 +316,364 @@ mod tests {
         }
     }
 
+    /// Documented per-material figures for the shipped jar
+    /// (`MekanismTools-1.21.1-10.7.19.85`, upstream tag
+    /// `v1.21.1-10.7.19.85`). Per-kind damage defaults come from
+    /// `BaseMekanismMaterial` (sword +3/-2.4, shovel +1.5/-3.0, pickaxe
+    /// +1/-2.8, hoe `-bonus`/`bonus-3`, paxel `axe+1`/-2.4 with `2*uses`
+    /// durability); a tool's total attack damage is its kind modifier plus
+    /// the material bonus.
+    pub struct MaterialStats {
+        pub material: &'static str,
+        pub uses: i32,
+        pub speed: f32,
+        pub bonus: f32,
+        pub enchant: i32,
+        pub shield: i32,
+        pub axe_dmg: f32,
+        pub axe_spd: f32,
+        pub toughness: f32,
+        pub kb: f32,
+    }
+
+    pub const STATS: [MaterialStats; 6] = [
+        MaterialStats {
+            material: "bronze",
+            uses: 375,
+            speed: 7.0,
+            bonus: 2.0,
+            enchant: 10,
+            shield: 403,
+            axe_dmg: 7.0,
+            axe_spd: -3.0,
+            toughness: 1.0,
+            kb: 0.0,
+        },
+        MaterialStats {
+            material: "lapis_lazuli",
+            uses: 128,
+            speed: 9.0,
+            bonus: 1.0,
+            enchant: 32,
+            shield: 224,
+            axe_dmg: 4.0,
+            axe_spd: -2.9,
+            toughness: 0.0,
+            kb: 0.0,
+        },
+        MaterialStats {
+            material: "osmium",
+            uses: 1_024,
+            speed: 4.0,
+            bonus: 4.0,
+            enchant: 14,
+            shield: 672,
+            axe_dmg: 8.0,
+            axe_spd: -3.3,
+            toughness: 3.0,
+            kb: 0.1,
+        },
+        MaterialStats {
+            material: "refined_glowstone",
+            uses: 384,
+            speed: 15.0,
+            bonus: 2.0,
+            enchant: 20,
+            shield: 381,
+            axe_dmg: 6.0,
+            axe_spd: -2.9,
+            toughness: 0.0,
+            kb: 0.0,
+        },
+        MaterialStats {
+            material: "refined_obsidian",
+            uses: 4_096,
+            speed: 12.0,
+            bonus: 8.0,
+            enchant: 18,
+            shield: 1_680,
+            axe_dmg: 7.0,
+            axe_spd: -2.9,
+            toughness: 5.0,
+            kb: 0.2,
+        },
+        MaterialStats {
+            material: "steel",
+            uses: 500,
+            speed: 8.0,
+            bonus: 3.0,
+            enchant: 16,
+            shield: 448,
+            axe_dmg: 7.0,
+            axe_spd: -3.0,
+            toughness: 2.0,
+            kb: 0.0,
+        },
+    ];
+
+    /// Armour durability per slot (helmet, chestplate, leggings, boots),
+    /// aligned with `STATS`.
+    pub const ARMOUR_DURABILITY: [[i32; 4]; 6] = [
+        [198, 288, 270, 234],
+        [110, 160, 150, 130],
+        [330, 480, 450, 390],
+        [187, 272, 255, 221],
+        [825, 1_200, 1_125, 975],
+        [220, 320, 300, 260],
+    ];
+
+    /// Armour defence per slot (helmet, chestplate, leggings, boots).
+    pub const ARMOUR_DEFENCE: [[i32; 4]; 6] = [
+        [3, 7, 6, 2],
+        [1, 4, 3, 1],
+        [4, 8, 6, 3],
+        [3, 8, 6, 3],
+        [6, 12, 8, 5],
+        [3, 8, 6, 3],
+    ];
+
+    /// Vanilla paxel tiers: `(prefix, uses, speed, enchantability, attack
+    /// bonus, paxel damage modifier)`; a vanilla paxel's durability is
+    /// `2*uses` at attack speed -2.4 (`VanillaPaxelMaterial`).
+    pub const VANILLA_PAXEL_STATS: [(&str, i32, f32, i32, f32, f32); 6] = [
+        ("wood", 59, 2.0, 15, 0.0, 7.0),
+        ("stone", 131, 4.0, 5, 1.0, 8.0),
+        ("iron", 250, 6.0, 14, 2.0, 7.0),
+        ("gold", 32, 12.0, 22, 0.0, 7.0),
+        ("diamond", 1_561, 8.0, 10, 3.0, 6.0),
+        ("netherite", 2_031, 9.0, 15, 4.0, 6.0),
+    ];
+
+    fn declaration(id: &str) -> String {
+        let path = format!(
+            "{}/data/mekanismtools/horizon/item/{id}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    }
+
+    fn int_after(text: &str, key: &str) -> Option<i32> {
+        let start = text.find(key)? + key.len();
+        let digits: String = text[start..]
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit() && *c != '-')
+            .take_while(|c| c.is_ascii_digit() || *c == '-')
+            .collect();
+        digits.parse().ok()
+    }
+
+    fn float_after(text: &str, key: &str) -> Option<f64> {
+        let start = text.find(key)? + key.len();
+        let rest = &text[start..];
+        let rest = rest.trim_start_matches(|c: char| !(c.is_ascii_digit() || c == '-'));
+        let end = rest
+            .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-')))
+            .unwrap_or(rest.len());
+        rest[..end].trim().parse().ok()
+    }
+
+    /// `(attribute type, amount)` pairs from the declaration's stamped
+    /// `minecraft:attribute_modifiers` list (absent => empty).
+    fn attribute_amounts(text: &str) -> Vec<(String, f64)> {
+        let Some(start) = text.find("\"minecraft:attribute_modifiers\"") else {
+            return Vec::new();
+        };
+        let rest = &text[start..];
+        let end = rest.find("],").unwrap_or(rest.len());
+        let segment = &rest[..end];
+        let mut out = Vec::new();
+        for chunk in segment.split('{').skip(1) {
+            let Some(amount) = float_after(chunk, "\"amount\":") else {
+                continue;
+            };
+            let ty = chunk
+                .split("\"type\": \"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .unwrap_or("")
+                .to_owned();
+            out.push((ty, amount));
+        }
+        out
+    }
+
+    fn attribute(text: &str, ty: &str) -> Option<f64> {
+        attribute_amounts(text)
+            .iter()
+            .find(|(t, _)| t == ty)
+            .map(|(_, amount)| *amount)
+    }
+
+    #[test]
+    fn declarations_stamp_the_documented_per_material_stats() {
+        for (index, stats) in STATS.iter().enumerate() {
+            let material = stats.material;
+            let uses = &stats.uses;
+            let speed = &stats.speed;
+            let bonus = &stats.bonus;
+            let enchant = &stats.enchant;
+            let shield = &stats.shield;
+            let axe_dmg = &stats.axe_dmg;
+            let axe_spd = &stats.axe_spd;
+            let toughness = &stats.toughness;
+            let kb = &stats.kb;
+            let approx = |got: f64, want: f32, what: &str, id: &str| {
+                assert!(
+                    (got - f64::from(want)).abs() < 1e-4,
+                    "{id}: {what} is {got}, documented {want}"
+                );
+            };
+            let check_tool = |id: &str, damage: f32, atk_speed: f32, mining_speed: Option<f32>| {
+                let text = declaration(id);
+                assert_eq!(
+                    int_after(&text, "\"minecraft:max_damage\":"),
+                    Some(*uses),
+                    "{id}: max_damage"
+                );
+                assert_eq!(
+                    int_after(&text, "\"value\":"),
+                    Some(*enchant),
+                    "{id}: enchantable"
+                );
+                let dmg = attribute(&text, "minecraft:attack_damage")
+                    .unwrap_or_else(|| panic!("{id}: no attack_damage modifier stamped"));
+                approx(dmg, damage, "attack_damage amount", id);
+                let spd = attribute(&text, "minecraft:attack_speed")
+                    .unwrap_or_else(|| panic!("{id}: no attack_speed modifier stamped"));
+                approx(spd, atk_speed, "attack_speed amount", id);
+                if let Some(want) = mining_speed {
+                    let got = float_after(&text, "\"speed\":")
+                        .unwrap_or_else(|| panic!("{id}: no tool speed stamped"));
+                    approx(got, want, "tool speed", id);
+                }
+            };
+            for kind in ["axe", "hoe", "pickaxe", "shovel", "sword"] {
+                let id = format!("{material}_{kind}");
+                let (damage, atk_speed, mining) = match kind {
+                    "sword" => (3.0 + bonus, -2.4, None),
+                    "shovel" => (1.5 + bonus, -3.0, Some(*speed)),
+                    "pickaxe" => (1.0 + bonus, -2.8, Some(*speed)),
+                    "hoe" => (0.0, bonus - 3.0, Some(*speed)),
+                    _ => (axe_dmg + bonus, *axe_spd, Some(*speed)),
+                };
+                check_tool(&id, damage, atk_speed, mining);
+            }
+            let paxel = format!("{material}_paxel");
+            {
+                let text = declaration(&paxel);
+                assert_eq!(
+                    int_after(&text, "\"minecraft:max_damage\":"),
+                    Some(2 * uses),
+                    "{paxel}: max_damage"
+                );
+                assert_eq!(
+                    int_after(&text, "\"value\":"),
+                    Some(*enchant),
+                    "{paxel}: enchantable"
+                );
+                approx(
+                    attribute(&text, "minecraft:attack_damage")
+                        .unwrap_or_else(|| panic!("{paxel}: no attack_damage modifier stamped")),
+                    axe_dmg + 1.0 + bonus,
+                    "attack_damage amount",
+                    &paxel,
+                );
+                approx(
+                    attribute(&text, "minecraft:attack_speed")
+                        .unwrap_or_else(|| panic!("{paxel}: no attack_speed modifier stamped")),
+                    -2.4,
+                    "attack_speed amount",
+                    &paxel,
+                );
+                approx(
+                    float_after(&text, "\"speed\":")
+                        .unwrap_or_else(|| panic!("{paxel}: no tool speed stamped")),
+                    *speed,
+                    "tool speed",
+                    &paxel,
+                );
+            }
+            let shield_id = format!("{material}_shield");
+            {
+                let text = declaration(&shield_id);
+                assert_eq!(
+                    int_after(&text, "\"minecraft:max_damage\":"),
+                    Some(*shield),
+                    "{shield_id}: max_damage"
+                );
+                assert_eq!(
+                    int_after(&text, "\"value\":"),
+                    Some(*enchant),
+                    "{shield_id}: enchantable"
+                );
+            }
+            for (slot_index, (slot, _)) in ARMOUR_SLOTS.iter().enumerate() {
+                let id = format!("{material}_{slot}");
+                let text = declaration(&id);
+                assert_eq!(
+                    int_after(&text, "\"minecraft:max_damage\":"),
+                    Some(ARMOUR_DURABILITY[index][slot_index]),
+                    "{id}: max_damage"
+                );
+                assert_eq!(
+                    int_after(&text, "\"value\":"),
+                    Some(*enchant),
+                    "{id}: enchantable"
+                );
+                approx(
+                    attribute(&text, "minecraft:armor")
+                        .unwrap_or_else(|| panic!("{id}: no armor modifier stamped")),
+                    ARMOUR_DEFENCE[index][slot_index] as f32,
+                    "armor amount",
+                    &id,
+                );
+                approx(
+                    attribute(&text, "minecraft:armor_toughness")
+                        .unwrap_or_else(|| panic!("{id}: no armor_toughness modifier stamped")),
+                    *toughness,
+                    "armor_toughness amount",
+                    &id,
+                );
+                if *kb > 0.0 {
+                    approx(
+                        attribute(&text, "minecraft:knockback_resistance")
+                            .unwrap_or_else(|| panic!("{id}: no knockback_resistance stamped")),
+                        *kb,
+                        "knockback_resistance amount",
+                        &id,
+                    );
+                }
+            }
+        }
+        for (prefix, uses, speed, enchant, bonus, paxel_dmg) in VANILLA_PAXEL_STATS {
+            let id = format!("{prefix}_paxel");
+            let text = declaration(&id);
+            assert_eq!(
+                int_after(&text, "\"minecraft:max_damage\":"),
+                Some(2 * uses),
+                "{id}: max_damage"
+            );
+            assert_eq!(
+                int_after(&text, "\"value\":"),
+                Some(enchant),
+                "{id}: enchantable"
+            );
+            let dmg = attribute(&text, "minecraft:attack_damage")
+                .unwrap_or_else(|| panic!("{id}: no attack_damage modifier stamped"));
+            assert!(
+                (dmg - f64::from(paxel_dmg + bonus)).abs() < 1e-4,
+                "{id}: attack_damage amount {dmg}, documented {}",
+                paxel_dmg + bonus
+            );
+            let got_speed = float_after(&text, "\"speed\":")
+                .unwrap_or_else(|| panic!("{id}: no tool speed stamped"));
+            assert!(
+                (got_speed - f64::from(speed)).abs() < 1e-4,
+                "{id}: tool speed {got_speed}, documented {speed}"
+            );
+        }
+    }
+
     #[test]
     fn the_materials_carry_the_jars_harvest_tiers() {
         let gate = |material: &str| {

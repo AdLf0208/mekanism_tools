@@ -1,7 +1,30 @@
 {
   "components": {
+    "minecraft:attribute_modifiers": [
+      {
+        "amount": 10.0,
+        "id": "minecraft:base_attack_damage",
+        "operation": "add_value",
+        "slot": "mainhand",
+        "type": "minecraft:attack_damage"
+      },
+      {
+        "amount": -2.4,
+        "id": "minecraft:base_attack_speed",
+        "operation": "add_value",
+        "slot": "mainhand",
+        "type": "minecraft:attack_speed"
+      }
+    ],
     "minecraft:block_transformer": "minecraft:axe",
+    "minecraft:enchantable": {
+      "value": 15
+    },
     "minecraft:item_model": "mekanismtools:netherite_paxel",
+    "minecraft:max_damage": 4062,
+    "minecraft:repairable": {
+      "items": "#minecraft:netherite_tool_materials"
+    },
     "minecraft:tool": {
       "rules": [
         {

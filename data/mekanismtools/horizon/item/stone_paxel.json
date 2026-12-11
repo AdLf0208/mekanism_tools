@@ -1,7 +1,30 @@
 {
   "components": {
+    "minecraft:attribute_modifiers": [
+      {
+        "amount": 9.0,
+        "id": "minecraft:base_attack_damage",
+        "operation": "add_value",
+        "slot": "mainhand",
+        "type": "minecraft:attack_damage"
+      },
+      {
+        "amount": -2.4,
+        "id": "minecraft:base_attack_speed",
+        "operation": "add_value",
+        "slot": "mainhand",
+        "type": "minecraft:attack_speed"
+      }
+    ],
     "minecraft:block_transformer": "minecraft:axe",
+    "minecraft:enchantable": {
+      "value": 5
+    },
     "minecraft:item_model": "mekanismtools:stone_paxel",
+    "minecraft:max_damage": 262,
+    "minecraft:repairable": {
+      "items": "#minecraft:stone_tool_materials"
+    },
     "minecraft:tool": {
       "rules": [
         {

@@ -36,8 +36,10 @@ The package root is the output root (an SDK package carries `assets/` and
 it generates and never removes anything else.
 
 `--check` regenerates into a temporary directory and compares every carried file
-with the package's `assets/` and `data/`, and checks the Rust census (`ITEMS` in
-`src/runtime.rs`) against the jar's item set. Exit 1 on any difference.
+with the package's `assets/` and `data/`, asserts every committed declaration
+carries the documented per-material stat stamps (`STATS` above), and checks the
+Rust census (`ITEMS` in `src/runtime.rs`) against the jar's item set. Exit 1 on
+any difference.
 """
 from __future__ import annotations
 
@@ -75,6 +77,85 @@ VANILLA_PAXELS = [("wood", "wooden"), ("stone", "stone"), ("iron", "iron"),
                   ("gold", "golden"), ("diamond", "diamond"),
                   ("netherite", "netherite")]
 
+# Documented per-material figures for the shipped jar, from the upstream
+# source at the tag matching the pack jar (`v1.21.1-10.7.19.85`, commit
+# a00109e4): `material/impl/<Material>MaterialDefaults.java` for uses, speed,
+# attack bonus, enchantability, shield durability, axe damage/speed,
+# toughness, knockback resistance, armour durability and defence, and
+# `material/BaseMekanismMaterial.java` for the per-kind defaults (sword
+# +3/-2.4, shovel +1.5/-3.0, pickaxe +1/-2.8, hoe `-bonus`/`bonus-3`, paxel
+# `axe+1`/-2.4 at `2*uses`). A tool's total attack damage is its kind
+# modifier plus the material bonus (vanilla `createAttributes`).
+# (material, uses, speed, bonus, enchant, shield, axe dmg mod, axe atk spd,
+#  toughness, knockback/piece, repair tag, equip sound)
+STATS = {
+    "bronze": (375, 7.0, 2.0, 10, 403, 7.0, -3.0, 1.0, 0.0,
+               "#c:ingots/bronze", "minecraft:item.armor.equip_iron"),
+    "lapis_lazuli": (128, 9.0, 1.0, 32, 224, 4.0, -2.9, 0.0, 0.0,
+                     "#c:gems/lapis", "minecraft:item.armor.equip_diamond"),
+    "osmium": (1_024, 4.0, 4.0, 14, 672, 8.0, -3.3, 3.0, 0.1,
+               "#c:ingots/osmium", "minecraft:item.armor.equip_iron"),
+    "refined_glowstone": (384, 15.0, 2.0, 20, 381, 6.0, -2.9, 0.0, 0.0,
+                          "#c:ingots/refined_glowstone",
+                          "minecraft:item.armor.equip_iron"),
+    "refined_obsidian": (4_096, 12.0, 8.0, 18, 1_680, 7.0, -2.9, 5.0, 0.2,
+                         "#c:ingots/refined_obsidian",
+                         "minecraft:item.armor.equip_iron"),
+    "steel": (500, 8.0, 3.0, 16, 448, 7.0, -3.0, 2.0, 0.0,
+              "#c:ingots/steel", "minecraft:item.armor.equip_iron"),
+}
+# Armour durability / defence per slot, aligned with MATERIALS order and
+# slots (helmet, chestplate, leggings, boots).
+ARMOUR_DURABILITY = {
+    "bronze": [198, 288, 270, 234],
+    "lapis_lazuli": [110, 160, 150, 130],
+    "osmium": [330, 480, 450, 390],
+    "refined_glowstone": [187, 272, 255, 221],
+    "refined_obsidian": [825, 1_200, 1_125, 975],
+    "steel": [220, 320, 300, 260],
+}
+ARMOUR_DEFENCE = {
+    "bronze": [3, 7, 6, 2],
+    "lapis_lazuli": [1, 4, 3, 1],
+    "osmium": [4, 8, 6, 3],
+    "refined_glowstone": [3, 8, 6, 3],
+    "refined_obsidian": [6, 12, 8, 5],
+    "steel": [3, 8, 6, 3],
+}
+# Vanilla paxel tiers: prefix -> (uses, speed, enchantability, bonus, paxel
+# damage modifier). Durability is `2*uses`, attack speed -2.4.
+VANILLA_PAXEL_STATS = {
+    "wood": (59, 2.0, 15, 0.0, 7.0),
+    "stone": (131, 4.0, 5, 1.0, 8.0),
+    "iron": (250, 6.0, 14, 2.0, 7.0),
+    "gold": (32, 12.0, 22, 0.0, 7.0),
+    "diamond": (1_561, 8.0, 10, 3.0, 6.0),
+    "netherite": (2_031, 9.0, 15, 4.0, 6.0),
+}
+
+
+def _modifier(ty, amount, mod_id, slot):
+    return {"type": ty, "amount": float(amount), "id": mod_id,
+            "operation": "add_value", "slot": slot}
+
+
+def _attack_modifiers(damage, atk_speed):
+    return [
+        _modifier("minecraft:attack_damage", damage,
+                  "minecraft:base_attack_damage", "mainhand"),
+        _modifier("minecraft:attack_speed", atk_speed,
+                  "minecraft:base_attack_speed", "mainhand"),
+    ]
+
+
+def _tool_rules(inccorrect_tag, kind, speed):
+    return {"rules": [
+        {"blocks": inccorrect_tag, "correct_for_drops": False},
+        {"blocks": f"#minecraft:mineable/{kind}",
+         "correct_for_drops": True, "speed": float(speed)},
+    ]}
+
+
 # The jar's `data/mekanismtools/tags/block/incorrect_for_<material>_tool.json`
 # values, as carried (the tag file itself is the evidence).
 INCORRECT_FOR = {
@@ -104,39 +185,63 @@ def build_plan(res: Path):
 
     tools = json.loads((res / "items.json").read_text())
 
-    def tool_rules(template: str, incorrect: str) -> dict:
-        rules = tools[template]["minecraft:tool"]["rules"]
-        pick = next(r for r in rules if r.get("correct_for_drops"))
-        speed = pick["speed"]
-        return {
-            "rules": [
-                {"blocks": incorrect, "correct_for_drops": False},
-                {"blocks": "#minecraft:mineable/pickaxe",
-                 "correct_for_drops": True, "speed": speed},
-                {"blocks": "#minecraft:mineable/axe",
-                 "correct_for_drops": True, "speed": speed},
-                {"blocks": "#minecraft:mineable/shovel",
-                 "correct_for_drops": True, "speed": speed},
-            ]
-        }
+    def paxel_tool(incorrect: str, speed) -> dict:
+        return {"rules": [
+            {"blocks": incorrect, "correct_for_drops": False},
+            {"blocks": "#minecraft:mineable/pickaxe",
+             "correct_for_drops": True, "speed": float(speed)},
+            {"blocks": "#minecraft:mineable/axe",
+             "correct_for_drops": True, "speed": float(speed)},
+            {"blocks": "#minecraft:mineable/shovel",
+             "correct_for_drops": True, "speed": float(speed)},
+        ]}
 
     for material, tier, armour in MATERIALS:
+        (uses, speed, bonus, enchant, shield_dur, axe_dmg, axe_spd,
+         toughness, kb, repair_tag, equip_sound) = STATS[material]
+        incorrect = f"#mekanismtools:incorrect_for_{material}_tool"
         for kind in TOOL_KINDS:
             if kind == "shield":
                 template = "minecraft:shield"
-                components = {}
+                components = {
+                    "minecraft:max_damage": shield_dur,
+                    "minecraft:enchantable": {"value": enchant},
+                    "minecraft:repairable": {"items": repair_tag},
+                }
                 family = "shield"
             elif kind == "paxel":
                 template = f"minecraft:{tier}_pickaxe"
                 components = {
-                    "minecraft:tool": tool_rules(
-                        template, f"#mekanismtools:incorrect_for_{material}_tool"),
+                    "minecraft:tool": paxel_tool(incorrect, speed),
                     "minecraft:block_transformer": "minecraft:axe",
+                    "minecraft:max_damage": 2 * uses,
+                    "minecraft:enchantable": {"value": enchant},
+                    "minecraft:attribute_modifiers": _attack_modifiers(
+                        axe_dmg + 1.0 + bonus, -2.4),
+                    "minecraft:repairable": {"items": repair_tag},
                 }
                 family = "paxel"
             else:
                 template = f"minecraft:{tier}_{kind}"
-                components = {}
+                damage, atk_speed = {
+                    "sword": (3.0 + bonus, -2.4),
+                    "shovel": (1.5 + bonus, -3.0),
+                    "pickaxe": (1.0 + bonus, -2.8),
+                    "hoe": (0.0, bonus - 3.0),
+                    "axe": (axe_dmg + bonus, axe_spd),
+                }[kind]
+                components = {
+                    "minecraft:max_damage": uses,
+                    "minecraft:enchantable": {"value": enchant},
+                    "minecraft:attribute_modifiers": _attack_modifiers(
+                        damage, atk_speed),
+                    "minecraft:repairable": {"items": repair_tag},
+                }
+                if kind != "sword":
+                    # A sword's template tool rules (cobweb etc.) are not
+                    # tier-speed based upstream; mining tools stamp theirs.
+                    components["minecraft:tool"] = _tool_rules(
+                        incorrect, kind, speed)
                 family = "tool"
             items.append({
                 "id": f"{material}_{kind}",
@@ -147,26 +252,44 @@ def build_plan(res: Path):
                 "components": components,
                 "armour_slot": None,
             })
-        for slot, part in ARMOUR_SLOTS:
+        for slot_index, (slot, part) in enumerate(ARMOUR_SLOTS):
             template = f"minecraft:{armour}_{slot}"
             equippable = {
                 "slot": part,
                 "asset_id": f"mekanismtools:{material}",
-                "equip_sound": tools[template]["minecraft:equippable"]
-                .get("equip_sound", "minecraft:item.armor.equip_generic"),
+                "equip_sound": equip_sound,
             }
+            modifiers = [
+                _modifier("minecraft:armor",
+                          ARMOUR_DEFENCE[material][slot_index],
+                          f"minecraft:armor.{slot}", part),
+                _modifier("minecraft:armor_toughness", toughness,
+                          f"minecraft:armor.{slot}", part),
+            ]
+            if kb > 0:
+                modifiers.append(_modifier(
+                    "minecraft:knockback_resistance", kb,
+                    f"minecraft:armor.{slot}", part))
             items.append({
                 "id": f"{material}_{slot}",
                 "family": "armour",
                 "material": material,
                 "kind": slot,
                 "template": template,
-                "components": {"minecraft:equippable": equippable},
+                "components": {
+                    "minecraft:equippable": equippable,
+                    "minecraft:max_damage": ARMOUR_DURABILITY[material][slot_index],
+                    "minecraft:enchantable": {"value": enchant},
+                    "minecraft:attribute_modifiers": modifiers,
+                    "minecraft:repairable": {"items": repair_tag},
+                },
                 "armour_slot": part,
             })
 
     for prefix, tier in VANILLA_PAXELS:
         template = f"minecraft:{tier}_pickaxe"
+        v_uses, v_speed, v_enchant, v_bonus, v_paxel_dmg = \
+            VANILLA_PAXEL_STATS[prefix]
         items.append({
             "id": f"{prefix}_paxel",
             "family": "paxel",
@@ -174,9 +297,15 @@ def build_plan(res: Path):
             "kind": "paxel",
             "template": template,
             "components": {
-                "minecraft:tool": tool_rules(
-                    template, f"#minecraft:incorrect_for_{tier}_tool"),
+                "minecraft:tool": paxel_tool(
+                    f"#minecraft:incorrect_for_{tier}_tool", v_speed),
                 "minecraft:block_transformer": "minecraft:axe",
+                "minecraft:max_damage": 2 * v_uses,
+                "minecraft:enchantable": {"value": v_enchant},
+                "minecraft:attribute_modifiers": _attack_modifiers(
+                    v_paxel_dmg + v_bonus, -2.4),
+                "minecraft:repairable": {
+                    "items": f"#minecraft:{tier}_tool_materials"},
             },
             "armour_slot": None,
         })
@@ -393,6 +522,40 @@ def generate(jar: Path, out: Path, res: Path) -> dict:
     return census
 
 
+def check_stamped_stats(root: Path, items: list) -> int:
+    """Every committed declaration carries the documented stamps.
+
+    Independent of the regeneration comparison: reads the committed
+    `data/mekanismtools/horizon/item/*.json` files and asserts each one's
+    component patch equals the plan's (documented stats included), so a
+    hand edit that drops a stamp fails `--check` even before regeneration.
+    Returns the number of problems.
+    """
+    problems = 0
+    for item in items:
+        path = root / f"data/mekanismtools/horizon/item/{item['id']}.json"
+        want = {"minecraft:item_model": f"mekanismtools:{item['id']}"}
+        want.update(item["components"])
+        try:
+            got = json.loads(path.read_text())["components"]
+        except Exception as exc:  # noqa: BLE001 - reported as a check failure
+            print(f"{path}: unreadable ({exc})", file=sys.stderr)
+            problems += 1
+            continue
+        if got != want:
+            problems += 1
+            changed = sorted(k for k in want.keys() & got.keys()
+                             if want[k] != got[k])
+            print(f"{path}: stamped components differ from the documented "
+                  f"plan (missing={sorted(set(want) - set(got))}, "
+                  f"extra={sorted(set(got) - set(want))}, "
+                  f"changed={changed})",
+                  file=sys.stderr)
+    if not problems:
+        print(f"stamped stats match the documented table for {len(items)} items")
+    return problems
+
+
 def rust_census(path: Path) -> list[str]:
     text = path.read_text()
     match = re.search(r"pub const ITEMS: \[&str; \d+\] = \[(.*?)\];", text, re.S)
@@ -442,6 +605,7 @@ def main() -> int:
         try:
             census = generate(args.jar, scratch / "package", args.resources)
             problems = compare(ROOT, scratch / "package")
+            problems += check_stamped_stats(ROOT, build_plan(args.resources))
             committed = json.loads((ROOT / "tools/items.json").read_text())
             if committed != census:
                 problems += 1

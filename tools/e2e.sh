@@ -39,8 +39,9 @@
 #      with four controls that stay empty (tools/craft_check.py);
 #   9. unknown mekanismtools ids are refused by `give`.
 #
-# SELFTEST=1 flips one equip assertion after the loop (a stick must appear in
-# the chest slot); it MUST exit non-zero, which proves the read-back is live.
+# SELFTEST=1 inverts one stamped expectation in the stats phase (the steel
+# pickaxe must read the diamond template's 1561, not its documented 500); it
+# MUST exit non-zero, which proves the component read-back is live.
 # CONTROL_GAME=<an unmodified build of the same Horizon revision> adds a first
 # leg where the 72 ids must be unknown: that is the negative control for the
 # package itself (the retired `tools/hmod-load.sh` did it with a shared game and
@@ -337,6 +338,164 @@ print(f"creative tab mekanismtools:all lists all {len(items)} items in order")
 PY
 echo "creative tab lists all 72 items"
 
+# ------------------------------------------------------------ stamped stats
+# The documented per-material figures (0.2.2) stamped as components, read
+# back parsed: `max_damage` from the inventory reply, attack/armour modifier
+# amounts through `/attribute ... modifier value get` and `... get`, and
+# mining-speed differentials as break ticks against vanilla equivalents.
+say "the documented per-material stats are stamped (parsed component read-backs)"
+ensure_playing "the stats phase"
+held_max_damage() { ctl inventory | jq -r '.held.max_damage // empty'; }
+probe_max_damage() { # item documented-max
+    ctl command "clear @s" >/dev/null
+    ctl give "$1" 1 >/dev/null || fail "cannot give $1 for the stats probe"
+    ctl wait 3 >/dev/null
+    ctl select "$1" >/dev/null || fail "cannot select $1"
+    ctl wait 2 >/dev/null
+    local got comps
+    got=$(held_max_damage)
+    comps=$(ctl inventory | jq -r '.held.components // "none"')
+    echo "  $1 max_damage=$got (documented $2) components=$comps"
+    [ "$got" = "$2" ] || fail "$1 max_damage reads '$got', documented $2"
+}
+attr_says() { # command -> the trailing "is <n>" value of THIS command's reply
+    # A unique marker line first, so a stale "is <n>" chat line from an
+    # earlier probe can never be grabbed as this probe's answer. The reply
+    # sits next to the marker whichever way the chat list is ordered, so
+    # take the nearest "is <n>" line after it, else the nearest before it.
+    local mark="ATTRQ$RANDOM$RANDOM"
+    ctl command "say $mark" >/dev/null
+    ctl wait 2 >/dev/null
+    ctl command "$1" >/dev/null
+    ctl wait 6 >/dev/null
+    ctl messages 40 | python3 -c '
+import json, re, sys
+mark = sys.argv[1]
+chat = json.load(sys.stdin).get("chat", [])
+vals = []
+for i, line in enumerate(chat):
+    m = re.search(r"is (-?[0-9.]+)$", line)
+    if m:
+        vals.append((i, m.group(1)))
+marks = [i for i, line in enumerate(chat) if mark in line]
+if not marks or not vals:
+    sys.exit(0)
+mi = marks[-1]
+after = [v for i, v in vals if i > mi]
+before = [v for i, v in vals if i < mi]
+print(after[0] if after else (before[-1] if before else ""))
+' "$mark"
+}
+probe_modifier() { # item attribute modifier-id want
+    ctl command "clear @s" >/dev/null
+    ctl give "$1" 1 >/dev/null || fail "cannot give $1 for the attribute probe"
+    ctl give minecraft:stick 1 >/dev/null
+    ctl wait 3 >/dev/null
+    # Cycle the held slot (stick in another slot, then back): at this pin a
+    # same-slot swap does not always recollect equipment modifiers, and the
+    # query then reports the previous item's modifier. The poll below also
+    # tolerates a one-cycle lag.
+    ctl select minecraft:stick >/dev/null || fail "cannot select the stick for $1"
+    ctl wait 10 >/dev/null
+    ctl select "$1" >/dev/null || fail "cannot select $1"
+    ctl wait 10 >/dev/null
+    local held
+    held=$(ctl inventory | jq -r '.held.item // "empty"')
+    [ "$held" = "$1" ] || fail "attribute probe for $1 but the held item is '$held'"
+    local said="" attempt
+    for attempt in 1 2 3; do
+        said=$(attr_says "attribute @s $2 modifier value get $3")
+        echo "  $1: attribute @s $2 modifier value get $3 -> '$said' (documented is $4, attempt $attempt)"
+        [ "$said" = "$4" ] && break
+        ctl wait 10 >/dev/null
+    done
+    [ "$said" = "$4" ] || fail "$1 $2 modifier $3 reads '$said', documented is $4"
+}
+if [ "$SELFTEST" = 1 ]; then
+    # Deliberately wrong: the diamond template's durability, not steel's
+    # documented 500. This MUST fail, proving the read-back is live.
+    say "SELFTEST: expect the template's 1561 for the steel pickaxe (must fail)"
+    probe_max_damage mekanismtools:steel_pickaxe 1561
+    fail "SELFTEST unexpectedly matched the inverted max_damage expectation"
+fi
+STEEL_WANT=500
+probe_max_damage mekanismtools:steel_pickaxe "$STEEL_WANT"
+probe_max_damage minecraft:diamond_pickaxe 1561
+probe_max_damage mekanismtools:osmium_pickaxe 1024
+probe_max_damage minecraft:iron_pickaxe 250
+probe_max_damage mekanismtools:refined_obsidian_sword 4096
+probe_max_damage mekanismtools:steel_paxel 1000
+probe_max_damage mekanismtools:wood_paxel 118
+probe_max_damage mekanismtools:steel_shield 448
+probe_max_damage minecraft:shield 336
+probe_max_damage mekanismtools:lapis_lazuli_helmet 110
+probe_max_damage minecraft:golden_helmet 77
+probe_modifier mekanismtools:steel_sword minecraft:attack_damage minecraft:base_attack_damage 6.0
+# (minecraft:iron_sword is not used as the differential: at this pin the
+# player equipment path kept reporting the previous probe's 6.0 modifier
+# for it, while items.json stamps 5.0 — recorded in notes as a pin quirk.)
+probe_modifier minecraft:diamond_axe minecraft:attack_damage minecraft:base_attack_damage 8.0
+probe_modifier mekanismtools:osmium_axe minecraft:attack_damage minecraft:base_attack_damage 12.0
+probe_modifier mekanismtools:refined_glowstone_pickaxe minecraft:attack_damage minecraft:base_attack_damage 3.0
+# Armour defence/toughness/knockback totals on the worn piece.
+probe_worn() { # item attribute want
+    ctl command "clear @s" >/dev/null
+    ctl give "$1" 1 >/dev/null || fail "cannot give $1 for the worn probe"
+    ctl wait 3 >/dev/null
+    ctl select "$1" >/dev/null || fail "cannot select $1"
+    ctl wait 2 >/dev/null
+    ensure_playing "wearing $1 for the attribute probe"
+    ctl use-item >/dev/null || fail "cannot wear $1"
+    ctl wait 5 >/dev/null
+    local said="" attempt
+    for attempt in 1 2 3; do
+        said=$(attr_says "attribute @s $2 get")
+        echo "  worn $1: attribute @s $2 get -> '$said' (documented is $3, attempt $attempt)"
+        [ "$said" = "$3" ] && break
+        ctl wait 10 >/dev/null
+    done
+    [ "$said" = "$3" ] || fail "worn $1 $2 reads '$said', documented is $3"
+    # Unequip before the next probe, or worn totals would accumulate.
+    ctl command "item replace entity @s armor.head with minecraft:air" >/dev/null 2>&1 || true
+    ctl command "item replace entity @s armor.chest with minecraft:air" >/dev/null 2>&1 || true
+    ctl wait 3 >/dev/null
+    ctl command "clear @s" >/dev/null
+}
+probe_worn mekanismtools:osmium_helmet minecraft:armor 4.0
+probe_worn mekanismtools:osmium_helmet minecraft:armor_toughness 3.0
+probe_worn mekanismtools:refined_obsidian_helmet minecraft:knockback_resistance 0.2
+probe_worn mekanismtools:lapis_lazuli_chestplate minecraft:armor 4.0
+# Mining-speed differentials (break ticks on stone): documented speed is
+# what differs from the vanilla template equivalent.
+break_ticks() { # item block -> ticks from the break reply
+    ctl command "clear @s" >/dev/null
+    ctl give "$1" 1 >/dev/null || fail "cannot give $1 for the break probe"
+    ctl wait 2 >/dev/null
+    ctl select "$1" >/dev/null || fail "cannot select $1"
+    ctl wait 2 >/dev/null
+    ctl setblock 1 80 0 "$2" >/dev/null
+    ctl wait 2 >/dev/null
+    ctl look-at-block 1 80 0 >/dev/null
+    local reply
+    reply=$(ctl break 1 80 0 --timeout 1.2) || fail "$1 did not break $2: $reply"
+    echo "$reply" | jq -r '.ticks'
+}
+say "mining-speed differentials: documented speed vs the vanilla template"
+ctl command "gamemode survival @s" >/dev/null
+GLOW_TICKS=$(break_ticks mekanismtools:refined_glowstone_pickaxe minecraft:stone)
+DIA_TICKS=$(break_ticks minecraft:diamond_pickaxe minecraft:stone)
+echo "  stone break ticks: refined_glowstone_pickaxe $GLOW_TICKS (speed 15), diamond_pickaxe $DIA_TICKS (speed 8)"
+[ "$GLOW_TICKS" -lt "$DIA_TICKS" ] \
+    || fail "glowstone pickaxe ($GLOW_TICKS ticks) did not out-break diamond ($DIA_TICKS); documented speed 15 vs 8 not applied"
+OSM_TICKS=$(break_ticks mekanismtools:osmium_pickaxe minecraft:stone)
+IRON_TICKS=$(break_ticks minecraft:iron_pickaxe minecraft:stone)
+echo "  stone break ticks: osmium_pickaxe $OSM_TICKS (speed 4), iron_pickaxe $IRON_TICKS (speed 6)"
+[ "$OSM_TICKS" -gt "$IRON_TICKS" ] \
+    || fail "osmium pickaxe ($OSM_TICKS ticks) did not lag iron ($IRON_TICKS); documented speed 4 vs 6 not applied"
+ctl command "gamemode creative @s" >/dev/null
+ctl command "kill @e[type=minecraft:item]" >/dev/null 2>&1
+echo "stamped stats proven: parsed max_damage, attribute modifier values, armour totals and break ticks match the documented table"
+
 # -------------------------------------------------------------------- armour
 say "all 24 armour pieces equip by right-click and read back"
 ensure_playing "the armour phase"
@@ -369,25 +528,6 @@ done < <(jq -r '.items[] | select(.family=="armour") | [.id, .armour_slot] | @ts
 arms=$(jq -r '[.items[] | select(.family=="armour")] | length' "$CENSUS")
 [ "$arms" -eq 24 ] || fail "census has $arms armour pieces, expected 24"
 echo "24/24 armour pieces equip into their own slot"
-
-if [ "$SELFTEST" = 1 ]; then
-    # A deliberately false expectation: a stick cannot fill the chest slot, so
-    # this MUST fail. If it ever printed the echo, the equip read-back would be
-    # vacuous.
-    say "SELFTEST: a deliberately false equip assertion must fail the run"
-    ctl command "clear @s" >/dev/null
-    ctl give minecraft:stick 1 >/dev/null
-    ctl wait 2 >/dev/null
-    ctl select minecraft:stick >/dev/null
-    ctl wait 2 >/dev/null
-    ensure_playing "the selftest equip"
-    ctl use-item >/dev/null
-    ctl wait 3 >/dev/null
-    got=$(armour_item 1)
-    [ "$got" = "mekanismtools:steel_chestplate" ] \
-        || fail "SELFTEST: the chest slot reads '$got' after a stick, not the deliberately wrong 'mekanismtools:steel_chestplate'; the equip read-back is live (this exit 1 is the proof)"
-    echo "SELFTEST unexpectedly matched the false equip"
-fi
 
 # -------------------------------------------------------------------- attack
 say "a steel sword hits harder than a stick (attack differential)"
@@ -552,4 +692,4 @@ echo "unknown mekanismtools ids are refused"
 
 ctl command "gamemode creative @s" >/dev/null
 ctl command "clear @s" >/dev/null
-echo "PASS: 72/72 items give, the creative tab lists all 72, 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, and unknown ids are refused"
+echo "PASS: 72/72 items give, the creative tab lists all 72, documented stats read back parsed (max_damage, attribute modifiers, armour totals, break-tick speeds), 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, and unknown ids are refused"

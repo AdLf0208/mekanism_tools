@@ -55,6 +55,13 @@ Vanilla for comparison (26.3 `items.json`): leather 7/0, gold 11/0, chainmail
 The port takes the **nearest vanilla class** and records the difference rather
 than inventing per-piece attribute distributions (see `notes.md`).
 
+> **Correction (0.2.2):** the wiki figures above are an older version's
+> table. The shipped jar's own tag (`v1.21.1-10.7.19.85`) source gives
+> different armour durabilities (e.g. steel 220/320/300/260 per slot, not
+> 440/640/600/520) and the full tool figures (uses, speed, attack bonus,
+> enchantability). Those measured figures are the stamped table now; see
+> `notes.md` "Per-material stats stamped (0.2.2)".
+
 ## 4. Recipes (`data/mekanismtools/recipe/`)
 
 | Type | Files | Port decision |
