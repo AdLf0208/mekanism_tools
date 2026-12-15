@@ -43,6 +43,13 @@
 #      mixed-materials and wrong-rod steel controls that stay empty
 #      (tools/craft_paxel.py; SELFTEST=1 inverts the steel paxel's
 #      documented 1000 to the diamond template's 1561 and must fail);
+#   8a. armour trims applied in the smithing table (six pieces x
+#       pattern/material parsed `minecraft:trim` results with template
+#       and addition consumed; wrong-template, wrong-addition,
+#       non-armour-base and missing-template controls empty) and all
+#       240 carried trim combos give-accepted/read back parsed
+#       (tools/craft_trim.py; SELFTEST=1 inverts the steel/coast/gold
+#       material expectation and must fail here first);
 #   8c. all six banner-shield recipes decorate the bare material shield
 #      with a patterned banner (parsed output id/count/shield
 #      max_damage and the result's pattern components, banner
@@ -54,15 +61,19 @@
 #
 # SELFTEST=1 inverts one stamped expectation in the stats phase (the steel
 # pickaxe must read the diamond template's 1561, not its documented 500); it
-# MUST exit non-zero, which proves the component read-back is live. In
+# MUST exit non-zero, which proves the component read-back is live. The
+# armour-trim leg runs before the banner and stats phases, so in a plain
+# SELFTEST=1 run its material inversion (steel helmet expected iron,
+# given gold) is the first failure; the banner leg's pattern inversion is
+# then not reached, and the read-back is live either way. In
 # osmium mode (OSMIUM_BOTH_GAME set) the steel pickaxe inversion is skipped;
 # the paxel leg then inverts the crafted steel paxel's documented 1000 to
 # 1561 and fails in the main game, before the osmium both-game leg (whose
 # own 1024-vs-250 inversion is the counterfactual when the paxel leg is
-# not in SELFTEST). The banner-shield leg runs before the stats phase, so
-# in a plain SELFTEST=1 run its pattern-layer inversion (steel shield
-# expected to carry minecraft:skull, given minecraft:cross) is the first
-# failure — the pattern-component read-back is live either way.
+# not in SELFTEST). The banner-shield leg's own pattern-layer inversion
+# (steel shield expected to carry minecraft:skull, given
+# minecraft:cross) remains in craft_banner.py; in a plain SELFTEST=1 run
+# the trim leg ahead of it fails first.
 #
 # Osmium cross-mod legs (optional, all must be set to run):
 #   OSMIUM_BOTH_GAME=<game with BOTH delivered packages>  (tools/build-two-mod.sh)
@@ -93,11 +104,14 @@ export LC_ALL=C
 # is killed still leaves its transcript in the log.
 exec 1>&2
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/mekanismtools
+# PORT is this script's own port root (tools/..), so the harness also runs
+# from a bare author-repo checkout (hosted Tier G leg) where the campaign
+# tree does not exist; CLONE (campaign root) is only for local defaults.
+PORT=${PORT:-$(cd "$(dirname "$0")/.." && pwd)}
+CLONE=${CLONE:-$(cd "$PORT/../.." 2>/dev/null && pwd)}
 # The control client is protocol-compatible per Horizon revision; override CTL
 # with the one built from the same SDK build as GAME if a run says otherwise.
-CTL=${CTL:-$CLONE/ports/_shared/bin/horizon-11cd443/horizon-ctl}
+CTL=${CTL:-$CLONE/ports/_shared/bin/horizon-7ec3f5b/horizon-ctl}
 # A 0.2.0 package is compiled into the client by the launcher, so GAME must be
 # the `horizon-client` the launcher built WITH this package; there is no folder
 # to load instead. Empty means "not runnable here", never "use something else".
@@ -439,6 +453,26 @@ if unknown:
 print(f"creative tab mekanismtools:all lists all {len(items)} items in order")
 PY
 echo "creative tab lists all 72 items"
+
+# ---------------------------------------------------------------- armour trim
+# Before the banner and stats phases, deliberately: SELFTEST=1 then
+# inverts the trim material expectation in this leg and fails here
+# (FAIL + EXIT:1), instead of the stats phase's pickaxe inversion masking
+# it. The leg tps the player to its smithing table at 6 80 2; the tp back
+# below restores the arena position the mining phases measure from.
+say "apply armour trims in the smithing table; read back all 240 trim combos"
+ensure_playing "the armour trim check"
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "tp @s 5.5 80 2.5" >/dev/null
+end "setblock 6 80 2 minecraft:smithing_table"
+ctl wait 5 >/dev/null
+SELFTEST=$SELFTEST python3 "$PORT/tools/craft_trim.py" "$SOCK" "$CTL" 6 80 2 || fail "the armour trim check failed"
+ctl tp 0.5 80 2.5 >/dev/null
+ctl wait 5 >/dev/null
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 2 >/dev/null
 
 # ------------------------------------------------------------- banner shield
 # Before the stats phase, deliberately: SELFTEST=1 then inverts the pattern
@@ -853,4 +887,4 @@ else
     echo "OSMIUM_BOTH_GAME unset: osmium cross-mod legs skipped (plain tools-only run)"
 fi
 
-echo "PASS: 72/72 items give, the creative tab lists all 72, documented stats read back parsed (max_damage, attribute modifiers, armour totals, break-tick speeds), 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, all eleven paxels craft from their three component tools with parsed output and consumed inputs (mixed-materials and wrong-rod steel controls empty), all six banner shields decorate from a patterned banner with the pattern components on the parsed result and the banner consumed (already-decorated, stick, three-stack and shield-alone controls empty), unknown ids are refused${OSMIUM_EXTRA}"
+echo "PASS: 72/72 items give, the creative tab lists all 72, documented stats read back parsed (max_damage, attribute modifiers, armour totals, break-tick speeds), 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, all eleven paxels craft from their three component tools with parsed output and consumed inputs (mixed-materials and wrong-rod steel controls empty), all six banner shields decorate from a patterned banner with the pattern components on the parsed result and the banner consumed (already-decorated, stick, three-stack and shield-alone controls empty), armour trims apply in the smithing table with the parsed minecraft:trim component and template/addition consumed (wrong-template, wrong-addition, non-armour-base and missing-template controls empty) and all 240 trim combos read back parsed, unknown ids are refused${OSMIUM_EXTRA}"

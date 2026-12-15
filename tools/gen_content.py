@@ -72,6 +72,13 @@ MATERIALS = [
 TOOL_KINDS = ["axe", "hoe", "paxel", "pickaxe", "shield", "shovel", "sword"]
 ARMOUR_SLOTS = [("helmet", "head"), ("chestplate", "chest"),
                 ("leggings", "legs"), ("boots", "feet")]
+# The jar's trim materials, in its `minecraft:trim_type` override order
+# (0.1..1.0 on every armour piece's model): quartz, iron, netherite,
+# redstone, copper, gold, emerald, diamond, lapis, amethyst. 26.3 adds a
+# resin trim material vanilla-side, but the 1.21.1 jar has no resin trim
+# model, so the carried set is exactly these ten (fallback = plain model).
+TRIM_MATERIALS = ["quartz", "iron", "netherite", "redstone", "copper",
+                  "gold", "emerald", "diamond", "lapis", "amethyst"]
 # Vanilla paxels: item prefix -> template material.
 VANILLA_PAXELS = [("wood", "wooden"), ("stone", "stone"), ("iron", "iron"),
                   ("gold", "golden"), ("diamond", "diamond"),
@@ -479,6 +486,7 @@ def generate(jar: Path, out: Path, res: Path) -> dict:
     armour = {i["id"] for i in items if i["family"] == "armour"}
     shields = {i["id"] for i in items if i["family"] == "shield"}
     models = 0
+    trim_models = 0
     for item in items:
         name = item["id"]
         if name in shields:
@@ -489,12 +497,37 @@ def generate(jar: Path, out: Path, res: Path) -> dict:
             continue
         entry = f"assets/mekanismtools/models/item/{name}.json"
         model = json.loads(archive.read(entry))
-        for key in ("overrides",):  # 1.21.1 trim/item properties: 26.3 selects
-            model.pop(key, None)
+        # The jar's per-piece model carries `trim_type` overrides (0.1..1.0):
+        # they become the 26.3 `minecraft:select` on `trim_material` in the
+        # item definition below (armour only), mirroring vanilla 26.3's own
+        # armour definitions over the jar's 240 `*_trim` models.
+        model.pop("overrides", None)
         write_json(out / f"assets/mekanismtools/models/item/{name}.json", model)
-        write_json(out / f"assets/mekanismtools/items/{name}.json",
-                   {"model": {"type": "minecraft:model",
-                              "model": f"mekanismtools:item/{name}"}})
+        if name in armour:
+            cases = []
+            for mat in TRIM_MATERIALS:
+                trim_entry = (f"assets/mekanismtools/models/item/"
+                              f"{name}_{mat}_trim.json")
+                trim_model = json.loads(archive.read(trim_entry))
+                write_json(out / trim_entry, trim_model)
+                trim_models += 1
+                cases.append({
+                    "when": f"minecraft:{mat}",
+                    "model": {"type": "minecraft:model",
+                              "model": f"mekanismtools:item/{name}_{mat}_trim"},
+                })
+            write_json(out / f"assets/mekanismtools/items/{name}.json", {
+                "model": {
+                    "type": "minecraft:select",
+                    "property": "minecraft:trim_material",
+                    "cases": cases,
+                    "fallback": {"type": "minecraft:model",
+                                 "model": f"mekanismtools:item/{name}"},
+                }})
+        else:
+            write_json(out / f"assets/mekanismtools/items/{name}.json",
+                       {"model": {"type": "minecraft:model",
+                                  "model": f"mekanismtools:item/{name}"}})
         models += 1
 
     # ------------------------------------------------------------- textures
@@ -545,10 +578,7 @@ def generate(jar: Path, out: Path, res: Path) -> dict:
             "equipment": equipment,
             "recipes": carried_recipes,
             "skipped_recipes": len(skipped),
-            "trim_models_skipped": sum(
-                1 for x in names
-                if x.startswith("assets/mekanismtools/models/item/")
-                and x.endswith("_trim.json")),
+            "trim_models": trim_models,
         },
         "skipped_recipes": skipped,
         "items": [

@@ -848,6 +848,83 @@ mod tests {
     }
 
     #[test]
+    fn armour_pieces_carry_trim_select_definitions_and_models() {
+        // The jar's 240 `*_trim` models (24 pieces x 10 trim materials,
+        // layer1 = the vanilla palette sprite for that material) become
+        // one `minecraft:select` item definition per armour piece on
+        // `minecraft:trim_material`, mirroring vanilla 26.3's own
+        // armour definitions (jar order, fallback = the plain model).
+        let trim_materials = [
+            "quartz",
+            "iron",
+            "netherite",
+            "redstone",
+            "copper",
+            "gold",
+            "emerald",
+            "diamond",
+            "lapis",
+            "amethyst",
+        ];
+        for (material, _, _) in MATERIALS {
+            for (slot, _) in ARMOUR_SLOTS {
+                let piece = format!("{material}_{slot}");
+                let def_path = format!(
+                    "{}/assets/mekanismtools/items/{piece}.json",
+                    env!("CARGO_MANIFEST_DIR")
+                );
+                let text = squash(
+                    &std::fs::read_to_string(&def_path)
+                        .unwrap_or_else(|e| panic!("{def_path}: {e}")),
+                );
+                for want in [
+                    "\"type\":\"minecraft:select\"",
+                    "\"property\":\"minecraft:trim_material\"",
+                ] {
+                    assert!(text.contains(want), "{piece}: missing {want} in {text}");
+                }
+                let fallback = format!(
+                    "\"fallback\":{{\"model\":\"mekanismtools:item/{piece}\",\"type\":\"minecraft:model\"}}"
+                );
+                assert!(
+                    text.contains(&fallback),
+                    "{piece}: missing fallback {fallback} in {text}"
+                );
+                // Cases appear in the jar's trim_type order.
+                let mut at = 0usize;
+                for mat in trim_materials {
+                    let case = format!(
+                        "\"model\":{{\"model\":\"mekanismtools:item/{piece}_{mat}_trim\",\"type\":\"minecraft:model\"}},\"when\":\"minecraft:{mat}\""
+                    );
+                    let found = text
+                        .find(&case)
+                        .unwrap_or_else(|| panic!("{piece}: missing trim case {case} in {text}"));
+                    assert!(found >= at, "{piece}: trim case {mat} out of order");
+                    at = found;
+                    let model_path = format!(
+                        "{}/assets/mekanismtools/models/item/{piece}_{mat}_trim.json",
+                        env!("CARGO_MANIFEST_DIR")
+                    );
+                    let model = squash(
+                        &std::fs::read_to_string(&model_path)
+                            .unwrap_or_else(|e| panic!("{model_path}: {e}")),
+                    );
+                    for want in [
+                        "\"parent\":\"minecraft:item/generated\"",
+                        &format!("\"layer0\":\"mekanismtools:item/{material}/{slot}\""),
+                        &format!("\"layer1\":\"minecraft:trims/items/{slot}_trim_{mat}\""),
+                    ] {
+                        assert!(
+                            model.contains(want),
+                            "{model_path}: missing {want} in {model}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_materials_carry_the_jars_harvest_tiers() {
         let gate = |material: &str| {
             INCORRECT_FOR
