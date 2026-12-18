@@ -925,6 +925,122 @@ mod tests {
     }
 
     #[test]
+    fn advancements_and_translations_are_carried() {
+        // The jar's 6 advancements (single inventory_changed criteria
+        // over any-of item lists) and its lang files (79 carried of
+        // the jar's 80: ry_UA.json is an empty {} the packer refuses
+        // as a non-plain path; en_us/fr_fr/ja_jp/zh_cn complete at
+        // 800 keys, the rest partial) are carried as data files.
+        let root = env!("CARGO_MANIFEST_DIR");
+        for (id, parent, icon, first_item) in [
+            (
+                "alternate_armor",
+                "mekanism:materials",
+                "osmium_chestplate",
+                "mekanismtools:bronze_helmet",
+            ),
+            (
+                "alternate_tools",
+                "mekanism:materials",
+                "osmium_pickaxe",
+                "mekanismtools:bronze_pickaxe",
+            ),
+            (
+                "not_enough_shielding",
+                "mekanism:materials",
+                "osmium_shield",
+                "mekanismtools:bronze_shield",
+            ),
+            (
+                "better_than_netherite",
+                "mekanismtools:alternate_armor",
+                "refined_obsidian_chestplate",
+                "mekanismtools:refined_obsidian_helmet",
+            ),
+            (
+                "loved_by_piglins",
+                "mekanismtools:alternate_armor",
+                "refined_glowstone_chestplate",
+                "mekanismtools:refined_glowstone_helmet",
+            ),
+            (
+                "paxel",
+                "mekanism:root",
+                "diamond_paxel",
+                "mekanismtools:wood_paxel",
+            ),
+        ] {
+            let path = format!("{root}/data/mekanismtools/advancement/{id}.json");
+            let text =
+                squash(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
+            for want in [
+                format!("\"parent\":\"{parent}\""),
+                "\"trigger\":\"minecraft:inventory_changed\"".to_owned(),
+                format!("\"id\":\"mekanismtools:{icon}\""),
+                format!("\"{first_item}\""),
+                format!("\"advancements.mekanismtools.{id}.title\""),
+            ] {
+                assert!(text.contains(&want), "{id}: missing {want} in {text}");
+            }
+        }
+        let lang_dir = format!("{root}/assets/mekanismtools/lang");
+        let mut files: Vec<String> = std::fs::read_dir(&lang_dir)
+            .unwrap_or_else(|e| panic!("{lang_dir}: {e}"))
+            .filter_map(|e| {
+                let name = e.ok()?.file_name().to_string_lossy().into_owned();
+                name.ends_with(".json").then_some(name)
+            })
+            .collect();
+        files.sort();
+        assert_eq!(files.len(), 79, "lang files: {files:?}");
+        // Spot read-backs per locale (exact key counts are asserted by
+        // gen_content.py --check against the jar census).
+        // Raw jar bytes escape non-ASCII as \uXXXX; match the bytes.
+        for (name, sword, title) in [
+            ("en_us.json", "Steel Sword", "More Armor Types!"),
+            ("de_de.json", "Stahlschwert", r"Mehr R\u00fcstungstypen!"),
+            ("fr_fr.json", r"\u00c9p\u00e9e en acier", "Plus d'armures !"),
+            (
+                "ja_jp.json",
+                r"\u92fc\u9244\u306e\u5263",
+                r"\u3088\u308a\u591a\u304f\u306e\u7a2e\u985e\u306e\u9632\u5177",
+            ),
+            (
+                "zh_cn.json",
+                r"\u94a2\u5251",
+                r"\u66f4\u591a\u6837\u7684\u76d4\u7532\uff01",
+            ),
+        ] {
+            let text = std::fs::read_to_string(format!("{lang_dir}/{name}"))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            for want in [
+                format!("\"item.mekanismtools.steel_sword\":\"{sword}\""),
+                format!("\"advancements.mekanismtools.alternate_armor.title\":\"{title}\""),
+            ] {
+                assert!(text.contains(&want), "{name}: missing {want}");
+            }
+        }
+    }
+
+    #[test]
+    fn refined_glowstone_armour_is_piglin_safe() {
+        // Upstream ItemRefinedGlowstoneArmor.makesPiglinsNeutral ->
+        // true for every stack. At this pin the same answer is the
+        // #minecraft:piglin_safe_armor tag (wearing_gold() any() over
+        // worn stacks), so the four glowstone pieces join that tag.
+        let path = format!(
+            "{}/data/minecraft/tags/item/piglin_safe_armor.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text =
+            squash(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
+        for slot in ["helmet", "chestplate", "leggings", "boots"] {
+            let want = format!("\"mekanismtools:refined_glowstone_{slot}\"");
+            assert!(text.contains(&want), "piglin_safe_armor: missing {want}");
+        }
+    }
+
+    #[test]
     fn the_materials_carry_the_jars_harvest_tiers() {
         let gate = |material: &str| {
             INCORRECT_FOR

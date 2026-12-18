@@ -15,7 +15,7 @@
 # publishing (ARCHITECTURE.md §8).
 id = "mekanismtools"
 name = "Mekanism: Tools"
-version = "0.2.5"
+version = "0.2.7"
 description = """A port of Mekanism: Tools for Horizon: 72 items — axes, hoes, pickaxes, shovels, swords,
 paxels, shields and four armour slots in bronze, lapis lazuli, osmium, refined glowstone, refined
 obsidian and steel — declared from 26.3 vanilla item templates, with the mod's own models,
@@ -35,7 +35,10 @@ speed, attack damage/speed, armour points, toughness, knockback resistance and e
 stamped as item components from the shipped jar's documented material figures; shields use the
 vanilla shield template and upstream's own shield behaviour is not carried. Armour trims are
 carried: each of the 24 pieces has a select item definition over the jar's 240 trim models, so a
-trim applied at a smithing table shows on the piece."""
+trim applied at a smithing table shows on the piece. The jar's six advancements and 79 of its
+80 language files are carried as data (one empty locale file has a name no package may carry).
+Refined glowstone armour keeps piglins neutral, as upstream:
+its four pieces join the piglin-safe armour tag."""
 authors = ["Aidancbrady", "Thommy101", "Thiakil", "pupnewfster", "dizzyd", "AdLf0208"]
 license = "MIT"
 homepage = "https://github.com/AdLf0208/mekanismtools"

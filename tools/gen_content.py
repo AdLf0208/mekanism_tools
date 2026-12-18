@@ -182,6 +182,16 @@ CONVENTION_TAGS = {
     # Steel's rod slot is an iron ingot, not a stick (jar steel recipes, R =
     # `#c:ingots/iron`); without this member the steel paxel can never match.
     "data/c/tags/item/ingots/iron.json": ["minecraft:iron_ingot"],
+    # Refined glowstone armour makes piglins neutral upstream
+    # (ItemRefinedGlowstoneArmor.makesPiglinsNeutral -> true). At this
+    # pin the same answer is membership in #minecraft:piglin_safe_armor
+    # (pack tag files merge values with vanilla's golden set).
+    "data/minecraft/tags/item/piglin_safe_armor.json": [
+        "mekanismtools:refined_glowstone_helmet",
+        "mekanismtools:refined_glowstone_chestplate",
+        "mekanismtools:refined_glowstone_leggings",
+        "mekanismtools:refined_glowstone_boots",
+    ],
 }
 
 # Recipes whose custom types no vanilla reader knows, or whose result item the
@@ -379,6 +389,7 @@ GENERATED = [
     "data/mekanismtools/horizon",
     "data/mekanismtools/recipe",
     "data/mekanismtools/tags",
+    "data/mekanismtools/advancement",
     "data/c",
     "data/minecraft",
 ]
@@ -559,10 +570,43 @@ def generate(jar: Path, out: Path, res: Path) -> dict:
                    {"layers": layers})
         equipment += 1
 
+    # ---------------------------------------------------------- advancements
+    # The jar's six advancements are carried as-is: each is one
+    # inventory_changed criterion over an any-of item list, the shape
+    # the pin's advancement loader parses and indexes natively. Three
+    # hang under mekanism:root / mekanism:materials, which the parent
+    # port does not carry yet: parse() accepts the parent string and
+    # the criteria still grant by trigger; only tree placement waits
+    # on the parent (recorded in notes.md).
+    advancements = 0
+    for entry in sorted(x for x in names
+                        if x.startswith("data/mekanismtools/advancement/")
+                        and x.endswith(".json")):
+        write_json(out / entry, json.loads(archive.read(entry)))
+        advancements += 1
+
     # ------------------------------------------------------------------ lang
+    # All jar locales verbatim (en_us is complete at 800 keys; most
+    # others are partial translations, exactly as shipped upstream),
+    # except names the packer refuses as non-plain paths
+    # (horizon-mod-package content.rs check_path: [a-z0-9_.-] parts):
+    # ry_UA.json is an empty {} whose uppercase name no package can
+    # carry — skipped, recorded in the census.
+    lang_files = 0
+    lang_skipped_plain_path = 0
     (out / "assets/mekanismtools/lang").mkdir(parents=True, exist_ok=True)
-    (out / "assets/mekanismtools/lang/en_us.json").write_bytes(
-        archive.read("assets/mekanismtools/lang/en_us.json"))
+    for entry in sorted(x for x in names
+                        if x.startswith("assets/mekanismtools/lang/")
+                        and x.endswith(".json")):
+        base = entry.rsplit("/", 1)[-1]
+        if not all(c.isascii() and (c.islower() or c.isdigit() or c in "_.-")
+                   for c in base):
+            lang_skipped_plain_path += 1
+            continue
+        target = out / entry
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(archive.read(entry))
+        lang_files += 1
 
     census = {
         "jar": jar.name,
@@ -579,6 +623,9 @@ def generate(jar: Path, out: Path, res: Path) -> dict:
             "recipes": carried_recipes,
             "skipped_recipes": len(skipped),
             "trim_models": trim_models,
+            "advancements": advancements,
+            "lang_files": lang_files,
+            "lang_skipped_plain_path": lang_skipped_plain_path,
         },
         "skipped_recipes": skipped,
         "items": [

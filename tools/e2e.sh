@@ -43,13 +43,30 @@
 #      mixed-materials and wrong-rod steel controls that stay empty
 #      (tools/craft_paxel.py; SELFTEST=1 inverts the steel paxel's
 #      documented 1000 to the diamond template's 1561 and must fail);
+#   8p. piglin neutrality: a summoned piglin closes on a bare-headed
+#       player but stays neutral toward refined-glowstone-helmet and
+#       golden-helmet wearers (parsed entities distance; tools/
+#       craft_piglin.py; SELFTEST=1 inverts the glowstone expectation
+#       and must fail here first, naming the observed distance);
+#   8v. advancements: alternate_armor and paxel stay ungranted with an
+#       empty inventory and grant when a criterion item is given
+#       (parsed execute-if-advancement markers; tools/
+#       craft_advancement.py; SELFTEST=1 inverts the empty-inventory
+#       differential and must fail here when reached, naming the observed
+#       grant state);
+#   8s. shield blocking switch: steel shield in the offhand, lowered vs
+#       raised screenshots differ by a wide margin and release restores
+#       lowered (vanilla-shield differential likewise), parsed offhand
+#       exact in both poses (tools/craft_shield.py; SELFTEST=1 inverts
+#       the steel expectation and must fail here when reached, naming the
+#       observed diff);
 #   8a. armour trims applied in the smithing table (six pieces x
 #       pattern/material parsed `minecraft:trim` results with template
 #       and addition consumed; wrong-template, wrong-addition,
 #       non-armour-base and missing-template controls empty) and all
 #       240 carried trim combos give-accepted/read back parsed
 #       (tools/craft_trim.py; SELFTEST=1 inverts the steel/coast/gold
-#       material expectation and must fail here first);
+#       material expectation and must fail here when reached);
 #   8c. all six banner-shield recipes decorate the bare material shield
 #      with a patterned banner (parsed output id/count/shield
 #      max_damage and the result's pattern components, banner
@@ -62,9 +79,15 @@
 # SELFTEST=1 inverts one stamped expectation in the stats phase (the steel
 # pickaxe must read the diamond template's 1561, not its documented 500); it
 # MUST exit non-zero, which proves the component read-back is live. The
-# armour-trim leg runs before the banner and stats phases, so in a plain
-# SELFTEST=1 run its material inversion (steel helmet expected iron,
-# given gold) is the first failure; the banner leg's pattern inversion is
+# piglin leg runs first, so in a plain SELFTEST=1 run its neutrality
+# inversion is the first failure; the advancement leg's
+# empty-inventory grant inversion is reached only when the piglin leg
+# is not inverted; the
+# shield-blocking leg's inversion (expecting raised==lowered frames)
+# is reached only when the advancement leg is not inverted; the
+# armour-trim leg's material inversion (steel helmet
+# expected iron, given gold) is reached only when the shield leg is not
+# inverted; the banner leg's pattern inversion is
 # then not reached, and the read-back is live either way. In
 # osmium mode (OSMIUM_BOTH_GAME set) the steel pickaxe inversion is skipped;
 # the paxel leg then inverts the crafted steel paxel's documented 1000 to
@@ -73,7 +96,7 @@
 # not in SELFTEST). The banner-shield leg's own pattern-layer inversion
 # (steel shield expected to carry minecraft:skull, given
 # minecraft:cross) remains in craft_banner.py; in a plain SELFTEST=1 run
-# the trim leg ahead of it fails first.
+# the shield leg ahead of it fails first.
 #
 # Osmium cross-mod legs (optional, all must be set to run):
 #   OSMIUM_BOTH_GAME=<game with BOTH delivered packages>  (tools/build-two-mod.sh)
@@ -124,6 +147,7 @@ OSMIUM_BOTH_GAME=${OSMIUM_BOTH_GAME:-}
 PARENT_ONLY_GAME=${PARENT_ONLY_GAME:-}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
 SOCK=${SOCK:-/tmp/opencode/mekanismtools-e2e.sock}
+SHOT_DIR=${SHOT_DIR:-$PORT/../_shared/evidence/mekanismtools-shieldaudit/shots}
 CENSUS=$PORT/tools/items.json
 SELFTEST=${SELFTEST:-0}
 KEEP=${KEEP:-0}
@@ -453,6 +477,48 @@ if unknown:
 print(f"creative tab mekanismtools:all lists all {len(items)} items in order")
 PY
 echo "creative tab lists all 72 items"
+
+# ---------------------------------------------------------------- piglin neutrality
+# First leg: SELFTEST=1 inverts the glowstone neutrality expectation here
+# and fails here first (FAIL + EXIT:1), naming the observed piglin distance.
+say "piglin neutrality: bare head closes hostile, glowstone/gold helmets stay neutral (parsed distance)"
+ensure_playing "the piglin check"
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "tp @s 0.5 80 2.5 0 0" >/dev/null
+end "fill -8 79 -8 8 79 8 minecraft:end_stone"
+ctl wait 5 >/dev/null
+SELFTEST=$SELFTEST python3 "$PORT/tools/craft_piglin.py" "$SOCK" "$CTL" || fail "the piglin neutrality check failed"
+ctl wait 3 >/dev/null
+
+# ---------------------------------------------------------------- advancements
+# First leg: SELFTEST=1 inverts the empty-inventory differential here and
+# fails here first (FAIL + EXIT:1), naming the observed grant state.
+say "advancements grant on their inventory_changed criteria (empty differential stays false)"
+ensure_playing "the advancement check"
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "tp @s 0.5 80 2.5 0 0" >/dev/null
+ctl wait 5 >/dev/null
+SELFTEST=$SELFTEST python3 "$PORT/tools/craft_advancement.py" "$SOCK" "$CTL" || fail "the advancement check failed"
+ctl wait 3 >/dev/null
+
+# ---------------------------------------------------------------- shield blocking
+# Before the trim leg, deliberately: SELFTEST=1 inverts the blocking-switch
+# expectation here and fails here first (FAIL + EXIT:1), naming the observed
+# frame diff. Screenshots are taken inside this same run (lowered / raised /
+# released, steel shield + vanilla-shield differential) and read-opened by
+# the agent on the local leg; the plate texture itself is not claimed
+# (notes.md shield audit: blocked(no shield plate texture route...)).
+say "raise the steel shield (blocking switch): lowered/raised screenshots differ, release restores"
+ensure_playing "the shield blocking check"
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "tp @s 0.5 80 2.5 0 0" >/dev/null
+ctl wait 5 >/dev/null
+mkdir -p "$SHOT_DIR"
+SELFTEST=$SELFTEST python3 "$PORT/tools/craft_shield.py" "$SOCK" "$CTL" "$SHOT_DIR" || fail "the shield blocking check failed"
+ctl wait 3 >/dev/null
 
 # ---------------------------------------------------------------- armour trim
 # Before the banner and stats phases, deliberately: SELFTEST=1 then
@@ -887,4 +953,4 @@ else
     echo "OSMIUM_BOTH_GAME unset: osmium cross-mod legs skipped (plain tools-only run)"
 fi
 
-echo "PASS: 72/72 items give, the creative tab lists all 72, documented stats read back parsed (max_damage, attribute modifiers, armour totals, break-tick speeds), 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, all eleven paxels craft from their three component tools with parsed output and consumed inputs (mixed-materials and wrong-rod steel controls empty), all six banner shields decorate from a patterned banner with the pattern components on the parsed result and the banner consumed (already-decorated, stick, three-stack and shield-alone controls empty), armour trims apply in the smithing table with the parsed minecraft:trim component and template/addition consumed (wrong-template, wrong-addition, non-armour-base and missing-template controls empty) and all 240 trim combos read back parsed, unknown ids are refused${OSMIUM_EXTRA}"
+echo "PASS: 72/72 items give, the creative tab lists all 72, documented stats read back parsed (max_damage, attribute modifiers, armour totals, break-tick speeds), 24/24 armour pieces equip into their own slot, the steel sword out-damages a stick, the pickaxe breaks stone and wears by 1, the paxel breaks a log while the pickaxe times out and breaks dirt in 8 ticks, the item tags answer, the lapis recipes craft with four empty controls, all eleven paxels craft from their three component tools with parsed output and consumed inputs (mixed-materials and wrong-rod steel controls empty), all six banner shields decorate from a patterned banner with the pattern components on the parsed result and the banner consumed (already-decorated, stick, three-stack and shield-alone controls empty), the steel shield blocking switch raises and releases with frame-diff proof (vanilla differential likewise), the alternate_armor and paxel advancements grant on their criterion items with the empty-inventory differential false, refined glowstone armour keeps piglins neutral (bare-head hostile and gold differentials parsed), armour trims apply in the smithing table with the parsed minecraft:trim component and template/addition consumed (wrong-template, wrong-addition, non-armour-base and missing-template controls empty) and all 240 trim combos read back parsed, unknown ids are refused${OSMIUM_EXTRA}"

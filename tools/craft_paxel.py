@@ -24,6 +24,15 @@ SELFTEST=1 inverts the steel expectation to the diamond template's
 durability (1561 instead of the documented 1000 = 2x500), which MUST
 fail — the live counterfactual for the parsed read-back.
 
+Reopen semantics (hardened after run 49825956329's aim flake). A menu
+that closes mid-case loses its grid, so the case is restarted from a
+fresh setup instead of continuing on a half-placed grid; `open_table`
+re-verifies the table block, clears a stale/death screen and tries the
+four standing sides in turn (the flake was a post-reopen interact
+answering "no face of block [6, 80, 2] is visible from here" three
+times from the one spot). One deliberate mid-case close on the first
+steel case (the drill) exercises the whole path on every run.
+
 Called by tools/e2e.sh like tools/craft_check.py (slots 100-108
 row-major, result 200). Exits 1 listing every failure after running all
 cases.
@@ -43,6 +52,13 @@ SELFTEST = os.environ.get("SELFTEST", "0") == "1"
 # Steel paxel: documented 2*500 = 1000; SELFTEST expects the diamond
 # pickaxe template's 1561 (its template) instead, which must fail.
 STEEL_WANT_MAX = 1561 if SELFTEST else 1000
+# One case is deliberately interrupted once so the reopen path runs on
+# every hosted run instead of only when the flake strikes.
+DRILL_CASE = "steel"
+
+
+class MenuClosed(Exception):
+    """The crafting-table menu closed mid-case: its grid is lost, restart the case."""
 
 # (label, axe, pickaxe, shovel, rod item, result id, documented max_damage)
 CASES = [
@@ -93,10 +109,24 @@ def main() -> None:
     def wait(ticks=4):
         run("wait", str(ticks))
 
-    def slots():
+    def table_screen():
+        # The crafting table is the 3x3 menu; the player inventory's grid is
+        # 2x2 (craft_size 2), so a slots reply with a smaller grid is some
+        # other menu, not the table.
         screen = run("screen")
         if "slots" not in screen:
-            raise SystemExit(f"no menu is open: {screen}")
+            return None
+        size = screen.get("craft_size")
+        if size is not None and size != 3:
+            return None
+        return screen
+
+    def slots():
+        screen = table_screen()
+        if screen is None:
+            # The grid is gone with the menu; restarting the case is the only
+            # correct recovery (a reopen would leave a half-placed grid).
+            raise MenuClosed("the crafting-table menu closed")
         return screen["slots"]
 
     def find(item):
@@ -106,9 +136,45 @@ def main() -> None:
         raise SystemExit(f"missing ingredient {item} in the inventory")
 
     def open_table():
-        wait()
-        print("debug interact:", run("interact", x, y, z))
-        wait(5)
+        # Each attempt re-verifies what run 49825956329's flake contradicted:
+        # the table block exists, the player stands on a spot beside it, and
+        # the eye ray reaches one of its faces. A failed aim changes the
+        # standing side instead of repeating the same interact.
+        screen = run("screen")
+        label = screen.get("screen") or ""
+        if label not in ("playing", ""):
+            print(f"debug stale screen before reopening: {label!r}; clearing it")
+            if label == "dead":
+                run("respawn")
+            else:
+                run("close")
+            wait(5)
+        spots = [
+            (float(x) - 0.5, float(z) + 0.5),  # west (the original spot)
+            (float(x) + 1.5, float(z) + 0.5),  # east
+            (float(x) + 0.5, float(z) - 0.5),  # north
+            (float(x) + 0.5, float(z) + 1.5),  # south
+        ]
+        for attempt in range(2 * len(spots)):
+            if table_screen() is not None:
+                return
+            block = run("block", x, y, z).get("block")
+            if block != "minecraft:crafting_table":
+                print(f"debug the table at {x},{y},{z} reads {block!r}; replacing it")
+                run("setblock", x, y, z, "minecraft:crafting_table")
+                wait(2)
+            px, pz = spots[attempt % len(spots)]
+            run("tp", str(px), str(y), str(pz))
+            wait(3)
+            st = run("state")
+            print(f"debug reopen attempt {attempt + 1}: "
+                  f"stand={(st.get('player') or {}).get('position')} "
+                  f"yaw={st.get('yaw')} pitch={st.get('pitch')} "
+                  f"screen={st.get('screen')}")
+            print(f"debug reopen interact {attempt + 1}:",
+                  run("interact", x, y, z))
+            wait(5)
+        print("debug: every reopen attempt missed; the case will restart")
 
     def result():
         stack = [s for s in slots() if s["slot"] == 200]
@@ -128,6 +194,11 @@ def main() -> None:
             wait(1)
         run("click-slot", str(slot))
         wait(2)
+        # A click that did not land must never read as a wrong recipe later.
+        grid = grid_items()  # raises MenuClosed when the menu closed under us
+        missing = [t for t in targets if grid.get(t) != item]
+        if missing:
+            raise SystemExit(f"{item} did not land in grid slots {missing}: {grid}")
 
     def count(item):
         return run("inventory").get("counts", {}).get(item, 0)
@@ -155,8 +226,27 @@ def main() -> None:
     def craft_case(label, axe, pick, shovel, rod, want_id, want_max):
         if label == "steel":
             want_max = STEEL_WANT_MAX
+        for attempt in (1, 2, 3):
+            try:
+                craft_once(label, axe, pick, shovel, rod, want_id, want_max,
+                           drill=(attempt == 1))
+                return
+            except MenuClosed as closed:
+                print(f"debug {label} attempt {attempt}: {closed}; "
+                      f"restarting the case from a fresh grid")
+        failures.append(f"{label}: the crafting menu kept closing; not proven")
+
+    def craft_once(label, axe, pick, shovel, rod, want_id, want_max, drill):
         setup([(axe, 1), (pick, 1), (shovel, 1), (rod, 2)])
         place(axe, APEX)
+        if drill and label == DRILL_CASE:
+            # The drill: closing the table now loses the placed grid, so the
+            # case can only pass if the menu close is detected, the case
+            # restarts and open_table re-aims successfully.
+            print(f"debug drill: closing the table mid-{label}; the reopen "
+                  f"path must recover")
+            run("close")
+            wait(3)
         place(pick, MID)
         place(shovel, SHOVEL)
         place(rod, RODS)
@@ -173,9 +263,10 @@ def main() -> None:
             print("SELFTEST: expecting the diamond template's 1561 for the "
                   "steel paxel (must fail)")
         if got_max != want_max or got_left != want_max:
+            marker = " (selftest, must fail)" if SELFTEST else ""
             failures.append(
                 f"{label} paxel max_damage/durability_left read "
-                f"{got_max!r}/{got_left!r}, expected {want_max}")
+                f"{got_max!r}/{got_left!r}, expected {want_max}{marker}")
         run("click-slot", "200")
         wait(5)
         grid = grid_items()
@@ -197,14 +288,20 @@ def main() -> None:
                                 f"{item}: {counts.get(item, 0)} left")
 
     def empty_control(label, items, placements):
-        setup(items)
-        for item, targets in placements:
-            place(item, targets)
-        got = result()
-        print(f"{label} ->", json.dumps(got))
-        if got is not None:
-            failures.append(f"{label}: control crafted {got['item']} "
-                            f"x{got.get('count')}")
+        for attempt in (1, 2, 3):
+            try:
+                setup(items)
+                for item, targets in placements:
+                    place(item, targets)
+                got = result()
+                print(f"{label} ->", json.dumps(got))
+                if got is not None:
+                    failures.append(f"{label}: control crafted {got['item']} "
+                                    f"x{got.get('count')}")
+                return
+            except MenuClosed as closed:
+                print(f"debug {label} attempt {attempt}: {closed}; restarting")
+        failures.append(f"{label}: the crafting menu kept closing; not proven")
 
     for case in CASES:
         craft_case(*case)
