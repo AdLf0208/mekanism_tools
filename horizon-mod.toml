@@ -15,27 +15,31 @@
 # publishing (ARCHITECTURE.md §8).
 id = "mekanismtools"
 name = "Mekanism: Tools"
-version = "0.2.5"
+version = "0.2.9"
 description = """A port of Mekanism: Tools for Horizon: 72 items — axes, hoes, pickaxes, shovels, swords,
 paxels, shields and four armour slots in bronze, lapis lazuli, osmium, refined glowstone, refined
 obsidian and steel — declared from 26.3 vanilla item templates, with the mod's own models,
 textures, equipment layers, language file, 82 recipes and its tool and armour tags. All 72 items
 are give-able, the 24 armour pieces equip into their own slot, the paxels carry the pickaxe, axe
 and shovel rules of the three tools they replace, and the creative tab lists every item. This is
-a data-tier carry: its 72-item census is a test-only Rust module, so there is no behaviour hook.
+a data-tier carry with one Part: the `mekanismtools:paxel` crafting recipe kind (its 72-item census
+is otherwise a test-only Rust module).
 An add-on that requires Mekanism: the modded tool and armour recipes need its ingots (the parent
 port does not register steel, bronze, refined glowstone or refined obsidian ingots yet, so those
 recipes cannot match until it does; osmium's are registered). All eleven paxel recipes are carried
-as shaped recipes from the material's own axe, pickaxe and shovel plus two sticks (two iron ingots
-for steel), and the netherite paxel keeps its smithing transform; recombining damaged tools into a
-proportionally damaged paxel is not carried, so a crafted paxel is always fresh. Any material shield can be
-decorated with any banner: the banner is consumed and its pattern layers and base colour are copied onto
+as the mod's own `mekanismtools:paxel` recipe kind over the material's own axe, pickaxe and shovel
+plus two sticks (two iron ingots for steel), and the netherite paxel keeps its smithing transform;
+a paxel assembled from damaged tools keeps the tools' remaining durability fraction. Any material
+shield can be decorated with any banner: the banner is consumed and its pattern layers and base colour are copied onto
 the shield, and an already decorated shield cannot be decorated again. Per-material durability, mining
 speed, attack damage/speed, armour points, toughness, knockback resistance and enchantability are
 stamped as item components from the shipped jar's documented material figures; shields use the
 vanilla shield template and upstream's own shield behaviour is not carried. Armour trims are
 carried: each of the 24 pieces has a select item definition over the jar's 240 trim models, so a
-trim applied at a smithing table shows on the piece."""
+trim applied at a smithing table shows on the piece. The jar's six advancements and 79 of its
+80 language files are carried as data (one empty locale file has a name no package may carry).
+Refined glowstone armour keeps piglins neutral, as upstream:
+its four pieces join the piglin-safe armour tag."""
 authors = ["Aidancbrady", "Thommy101", "Thiakil", "pupnewfster", "dizzyd", "AdLf0208"]
 license = "MIT"
 homepage = "https://github.com/AdLf0208/mekanismtools"
@@ -50,6 +54,6 @@ side = "both"
 capabilities = ["registries"]
 
 [native]
-game = "26.3"
-horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
-mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+game = "26.4.1"
+horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"

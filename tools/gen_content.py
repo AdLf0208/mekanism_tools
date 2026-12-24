@@ -182,6 +182,41 @@ CONVENTION_TAGS = {
     # Steel's rod slot is an iron ingot, not a stick (jar steel recipes, R =
     # `#c:ingots/iron`); without this member the steel paxel can never match.
     "data/c/tags/item/ingots/iron.json": ["minecraft:iron_ingot"],
+    # Refined glowstone armour makes piglins neutral upstream
+    # (ItemRefinedGlowstoneArmor.makesPiglinsNeutral -> true). At this
+    # pin the same answer is membership in #minecraft:piglin_safe_armor
+    # (pack tag files merge values with vanilla's golden set).
+    "data/minecraft/tags/item/piglin_safe_armor.json": [
+        "mekanismtools:refined_glowstone_helmet",
+        "mekanismtools:refined_glowstone_chestplate",
+        "mekanismtools:refined_glowstone_leggings",
+        "mekanismtools:refined_glowstone_boots",
+    ],
+}
+
+# The `c:` convention tags above as tag id -> members, so a paxel recipe's tag
+# ingredient can list what it accepts: a CraftingRecipeKind callback is pure
+# and cannot read tags.
+TAG_MEMBERS = {
+    f"{rel.split('/')[1]}:{'/'.join(rel.split('/')[4:]).removesuffix('.json')}": values
+    for rel, values in CONVENTION_TAGS.items()
+    if rel.startswith("data/") and "/tags/item/" in rel
+}
+
+# The durability of every item a paxel recipe combines, and the paxel each
+# recipe makes: the same documented tables that stamp the declarations. A
+# CraftingRecipeKind callback is pure and cannot read item prototypes, so the
+# recipe file carries these numbers and src/paxel.rs scales with them.
+TOOL_USES = {
+    **{f"mekanismtools:{m}_{k}": STATS[m][0]
+       for m, _tier, _armour in MATERIALS for k in ("axe", "pickaxe", "shovel")},
+    **{f"minecraft:{t}_{k}": VANILLA_PAXEL_STATS[prefix][0]
+       for prefix, t in VANILLA_PAXELS for k in ("axe", "pickaxe", "shovel")},
+}
+PAXEL_MAX = {
+    **{f"mekanismtools:{m}_paxel": 2 * STATS[m][0] for m, _tier, _armour in MATERIALS},
+    **{f"mekanismtools:{prefix}_paxel": 2 * VANILLA_PAXEL_STATS[prefix][0]
+       for prefix, _tier in VANILLA_PAXELS},
 }
 
 # Recipes whose custom types no vanilla reader knows, or whose result item the
@@ -345,12 +380,29 @@ def rewrite_ingredient(value):
 
 def rewrite_recipe(name: str, recipe: dict) -> dict | None:
     kind = recipe.get("type", "")
-    if kind in ("minecraft:crafting_shaped", "mekanismtools:paxel"):
-        # The paxel type wraps a shaped recipe upstream (pattern APS / R / R:
-        # the material's axe + pickaxe + shovel, then two rods — iron ingots
-        # for steel). Only the type name differs in data; the durability
-        # scaling in its assemble() is not expressible here (notes.md gap 3).
-        recipe["type"] = "minecraft:crafting_shaped"
+    if kind == "mekanismtools:paxel":
+        # The jar's own paxel type, now the port's CraftingRecipeKind
+        # (src/paxel.rs): the file keeps the jar's pattern/key/result and adds
+        # what a pure callback cannot read itself - a tag key's members and
+        # the documented maximum durability of each damageable key and of
+        # the result.
+        key = {}
+        for symbol, ingredient in recipe["key"].items():
+            entry = dict(ingredient)
+            if "tag" in ingredient:
+                tag = ingredient["tag"]
+                members = TAG_MEMBERS.get(tag)
+                if members is None:
+                    raise SystemExit(f"{name}: paxel ingredient tag {tag} has no members")
+                entry["items"] = members
+            uses = TOOL_USES.get(ingredient.get("item"))
+            if uses is not None:
+                entry["max_damage"] = uses
+            key[symbol] = entry
+        recipe["key"] = key
+        recipe["result"]["max_damage"] = PAXEL_MAX[recipe["result"]["id"]]
+        return recipe
+    if kind == "minecraft:crafting_shaped":
         recipe["key"] = {k: rewrite_ingredient(v) for k, v in recipe["key"].items()}
         return recipe
     if kind == "minecraft:smithing_transform":
@@ -379,6 +431,7 @@ GENERATED = [
     "data/mekanismtools/horizon",
     "data/mekanismtools/recipe",
     "data/mekanismtools/tags",
+    "data/mekanismtools/advancement",
     "data/c",
     "data/minecraft",
 ]
@@ -559,10 +612,43 @@ def generate(jar: Path, out: Path, res: Path) -> dict:
                    {"layers": layers})
         equipment += 1
 
+    # ---------------------------------------------------------- advancements
+    # The jar's six advancements are carried as-is: each is one
+    # inventory_changed criterion over an any-of item list, the shape
+    # the pin's advancement loader parses and indexes natively. Three
+    # hang under mekanism:root / mekanism:materials, which the parent
+    # port does not carry yet: parse() accepts the parent string and
+    # the criteria still grant by trigger; only tree placement waits
+    # on the parent (recorded in notes.md).
+    advancements = 0
+    for entry in sorted(x for x in names
+                        if x.startswith("data/mekanismtools/advancement/")
+                        and x.endswith(".json")):
+        write_json(out / entry, json.loads(archive.read(entry)))
+        advancements += 1
+
     # ------------------------------------------------------------------ lang
+    # All jar locales verbatim (en_us is complete at 800 keys; most
+    # others are partial translations, exactly as shipped upstream),
+    # except names the packer refuses as non-plain paths
+    # (horizon-mod-package content.rs check_path: [a-z0-9_.-] parts):
+    # ry_UA.json is an empty {} whose uppercase name no package can
+    # carry — skipped, recorded in the census.
+    lang_files = 0
+    lang_skipped_plain_path = 0
     (out / "assets/mekanismtools/lang").mkdir(parents=True, exist_ok=True)
-    (out / "assets/mekanismtools/lang/en_us.json").write_bytes(
-        archive.read("assets/mekanismtools/lang/en_us.json"))
+    for entry in sorted(x for x in names
+                        if x.startswith("assets/mekanismtools/lang/")
+                        and x.endswith(".json")):
+        base = entry.rsplit("/", 1)[-1]
+        if not all(c.isascii() and (c.islower() or c.isdigit() or c in "_.-")
+                   for c in base):
+            lang_skipped_plain_path += 1
+            continue
+        target = out / entry
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(archive.read(entry))
+        lang_files += 1
 
     census = {
         "jar": jar.name,
@@ -579,6 +665,9 @@ def generate(jar: Path, out: Path, res: Path) -> dict:
             "recipes": carried_recipes,
             "skipped_recipes": len(skipped),
             "trim_models": trim_models,
+            "advancements": advancements,
+            "lang_files": lang_files,
+            "lang_skipped_plain_path": lang_skipped_plain_path,
         },
         "skipped_recipes": skipped,
         "items": [
