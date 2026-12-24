@@ -1125,6 +1125,41 @@ place_block() { # x y z id
     fail "could not place $id at $x $y $z (reads '$got' then '$again')"
 }
 
+# Run one break phase: settle the player, place the block, aim and break.
+# A setup/aim error (`out of reach`, `no face ... visible`, `there is no
+# block`) is a harness aim/placement failure, not a product result: log the
+# player state and retry the whole setup (measured run 51604263818 at ee172b7:
+# pickaxe-on-log after the paxel break answered "block [1, 80, 1] is 5.7
+# blocks away, out of reach (4.5); goto it first" right after settle read
+# xz=0.5,2.5). A break reply (block broken, or `timed out before the block
+# broke`) is returned untouched for the caller's assertions to judge, so a
+# product regression still fails hard.
+BREAK_REPLY=""
+BREAK_RC=0
+break_ready() { # why x y z block timeout
+    local why=$1 x=$2 y=$3 z=$4 id=$5 tmo=$6 attempt aim reply rc state
+    for attempt in 1 2 3 4; do
+        settle_for_break "$why attempt $attempt"
+        place_block "$x" "$y" "$z" "$id"
+        state=$(ctl state | jq -c '{dim:.dimension,pos:.player.position,eye:.player.eye,on_ground:.player.on_ground,vel:.player.velocity}')
+        aim=$(ctl look-at-block "$x" "$y" "$z" 2>&1) || true
+        echo "  break setup $why attempt $attempt: state=$state aim=$(echo "$aim" | jq -c '{ok,yaw,pitch,face,error}' 2>/dev/null || echo "$aim" | head -c 240)"
+        if ! echo "$aim" | jq -e '.ok == true' >/dev/null 2>&1; then
+            continue
+        fi
+        reply=$(ctl break "$x" "$y" "$z" --timeout "$tmo" 2>&1); rc=$?
+        echo "  break result $why attempt $attempt: rc=$rc reply=$(echo "$reply" | jq -c '{block,error,ticks}' 2>/dev/null || echo "$reply" | head -c 240)"
+        if echo "$reply" | jq -e '(.error // "") | test("out of reach|no face of block|there is no block|no player")' >/dev/null 2>&1; then
+            echo "  break setup $why attempt $attempt: aim/reach setup failure, retrying"
+            continue
+        fi
+        BREAK_REPLY=$reply; BREAK_RC=$rc
+        return 0
+    done
+    state=$(ctl state | jq -c '{dim:.dimension,pos:.player.position,on_ground:.player.on_ground,vel:.player.velocity}')
+    fail "could not aim at $x $y $z for $why after 4 setups (state=$state); last reply: ${reply:-none}"
+}
+
 say "a steel pickaxe breaks stone in the 16-tick budget and wears by 1"
 ensure_playing "the pickaxe on stone"
 ctl command "gamemode survival @s" >/dev/null
@@ -1133,10 +1168,9 @@ ctl give mekanismtools:steel_pickaxe 1 >/dev/null
 ctl wait 2 >/dev/null
 ctl select mekanismtools:steel_pickaxe >/dev/null
 ctl wait 2 >/dev/null
-settle_for_break "the pickaxe on stone"
-place_block 1 80 0 minecraft:stone
-ctl look-at-block 1 80 0 >/dev/null
-broken=$(ctl break 1 80 0 --timeout 0.8) || { dump_death "the pickaxe on stone"; fail "the pickaxe did not break stone: $broken"; }
+break_ready "the pickaxe on stone" 1 80 0 minecraft:stone 0.8
+broken=$BREAK_REPLY
+[ "$BREAK_RC" -eq 0 ] || { dump_death "the pickaxe on stone"; fail "the pickaxe did not break stone: $broken"; }
 echo "  pickaxe on stone: $(echo "$broken" | jq -c '{block_before,block,drops,ticks}')"
 [ "$(echo "$broken" | jq -r '.block')" = "minecraft:air" ] || fail "the stone did not break: $broken"
 [ "$(echo "$broken" | jq -r '.drops["minecraft:cobblestone"] // 0')" -ge 1 ] \
@@ -1150,10 +1184,9 @@ ctl give mekanismtools:steel_paxel 1 >/dev/null
 ctl wait 2 >/dev/null
 ctl select mekanismtools:steel_paxel >/dev/null
 ctl wait 2 >/dev/null
-settle_for_break "the paxel on a log"
-place_block 1 80 0 minecraft:oak_log
-ctl look-at-block 1 80 0 >/dev/null
-paxel=$(ctl break 1 80 0 --timeout 0.8) || { dump_death "the paxel on a log"; fail "the paxel did not break the log: $paxel"; }
+break_ready "the paxel on a log" 1 80 0 minecraft:oak_log 0.8
+paxel=$BREAK_REPLY
+[ "$BREAK_RC" -eq 0 ] || { dump_death "the paxel on a log"; fail "the paxel did not break the log: $paxel"; }
 echo "  paxel on a log: $(echo "$paxel" | jq -c '{block_before,block,drops,ticks}')"
 [ "$(echo "$paxel" | jq -r '.block')" = "minecraft:air" ] || fail "the paxel did not break the log: $paxel"
 [ "$(echo "$paxel" | jq -r '.drops["minecraft:oak_log"] // 0')" -ge 1 ] \
@@ -1167,13 +1200,11 @@ ctl wait 2 >/dev/null
 # A fresh position, not the paxel's: the client keeps the destroy progress of
 # the block just broken, and on the same spot the pickaxe finished the new log
 # in 2 ticks with no drops (measured), so the differential proved nothing.
-settle_for_break "the pickaxe on a log"
-place_block 1 80 1 minecraft:oak_log
-ctl look-at-block 1 80 1 >/dev/null
-slow=$(ctl break 1 80 1 --timeout 0.8) || true
+break_ready "the pickaxe on a log" 1 80 1 minecraft:oak_log 0.8
+slow=$BREAK_REPLY
 echo "  pickaxe on a log: $(echo "$slow" | jq -c '{block,error,ticks}')"
 [ "$(echo "$slow" | jq -r '.error // empty')" = "timed out before the block broke" ] \
-    || fail "the pickaxe broke the log inside 16 ticks, so the paxel differential proves nothing: $slow"
+    || { dump_death "the pickaxe on a log"; fail "the pickaxe broke the log inside 16 ticks, so the paxel differential proves nothing: $slow"; }
 [ "$(ctl block 1 80 1 | jq -r '.block')" = "minecraft:oak_log" ] || fail "the log is gone after the pickaxe control"
 echo "  the pickaxe left the log standing in the same 16-tick budget (the paxel's axe rule is what broke it)"
 
@@ -1183,10 +1214,9 @@ ctl give mekanismtools:steel_paxel 1 >/dev/null
 ctl wait 2 >/dev/null
 ctl select mekanismtools:steel_paxel >/dev/null
 ctl wait 2 >/dev/null
-settle_for_break "the paxel on dirt"
-place_block 1 80 0 minecraft:dirt
-ctl look-at-block 1 80 0 >/dev/null
-shovel=$(ctl break 1 80 0 --timeout 0.4) || { dump_death "the paxel on dirt"; fail "the paxel did not break dirt in 8 ticks: $shovel"; }
+break_ready "the paxel on dirt" 1 80 0 minecraft:dirt 0.4
+shovel=$BREAK_REPLY
+[ "$BREAK_RC" -eq 0 ] || { dump_death "the paxel on dirt"; fail "the paxel did not break dirt in 8 ticks: $shovel"; }
 echo "  paxel on dirt: $(echo "$shovel" | jq -c '{block,drops,ticks}')"
 [ "$(echo "$shovel" | jq -r '.block')" = "minecraft:air" ] || fail "the dirt did not break: $shovel"
 ctl command "kill @e[type=minecraft:item]" >/dev/null 2>&1
