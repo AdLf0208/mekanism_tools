@@ -1,15 +1,15 @@
-# Package receipt — mekanismtools 0.2.5
+# Package receipt — mekanismtools 0.2.9
 
 | field | value |
 |---|---|
-| version | `0.2.5` |
+| version | `0.2.9` |
 | file | `mekanismtools.hmod` |
-| bytes | 285,990 |
-| sha256 | `d25f3430e8ef2973da472a2935a8e65a49bc3be690e51d13a0904782d2b28555` |
+| bytes | 391,620 |
+| sha256 | `12a80b8dc18d25d2009f5cee1a051fe274aa84ba085918d96ecb61c188cc8365` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
-| horizon | `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` |
-| horizon-mixins | `e59da9094f0c2fdda6c627fe9eff22dec6a906f0` |
+| horizon | `ee172b7b26ebc080a62d0914363e5e3c4de68c84` |
+| horizon-mixins | `4b21053b491513f3991272cca1898e39889de06c` |
 
 ## Verification of these exact bytes
 

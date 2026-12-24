@@ -1,10 +1,24 @@
 {
   "category": "equipment",
   "key": {
-    "A": "minecraft:wooden_axe",
-    "P": "minecraft:wooden_pickaxe",
-    "R": "#c:rods/wooden",
-    "S": "minecraft:wooden_shovel"
+    "A": {
+      "item": "minecraft:wooden_axe",
+      "max_damage": 59
+    },
+    "P": {
+      "item": "minecraft:wooden_pickaxe",
+      "max_damage": 59
+    },
+    "R": {
+      "items": [
+        "minecraft:stick"
+      ],
+      "tag": "c:rods/wooden"
+    },
+    "S": {
+      "item": "minecraft:wooden_shovel",
+      "max_damage": 59
+    }
   },
   "pattern": [
     "APS",
@@ -13,7 +27,8 @@
   ],
   "result": {
     "count": 1,
-    "id": "mekanismtools:wood_paxel"
+    "id": "mekanismtools:wood_paxel",
+    "max_damage": 118
   },
-  "type": "minecraft:crafting_shaped"
+  "type": "mekanismtools:paxel"
 }

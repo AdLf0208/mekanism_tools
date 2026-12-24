@@ -1,15 +1,15 @@
-// Mekanism: Tools for Horizon — the carried item census (pure).
+// Mekanism: Tools for Horizon — the pure rules and the carried item census.
 //
 // Ported from Mekanism: Tools 10.7.19.85 (mekanism/Mekanism, MIT) for
-// Minecraft Java 26.3 on Horizon `1d63e0a5`. This is a clean-room rewrite: the
+// Minecraft Java 26.4.1 on Horizon `ee172b7`. This is a clean-room rewrite: the
 // jar's own data files were read (item models, recipes, tags, lang) and its
 // Java was not.
 //
-// This is a **data-tier** port, so the bundle has no injection: the 72 items
-// are declared in `../content` from 26.3 vanilla item templates. This module
-// spells out the families, the template map, the armour equipment ids and the
-// paxel rule shape the content generator writes, so the census is testable
-// without the game.
+// The 72 items are declared at the package root from 26.3 vanilla item
+// templates. This module spells out the families, the template map, the armour
+// equipment ids, the paxel rule shape the content generator writes, and the
+// paxel durability rule the crafting kind (`src/paxel.rs`) applies, so all of
+// it is testable without the game.
 //
 // Evidence for each choice:
 //   * a tool's tier is the jar's own block tag
@@ -21,18 +21,61 @@
 //   * an armour piece takes the material class with the nearest documented
 //     defence total (see `notes.md`, "Template map and deviations").
 
+/// The durability a paxel keeps when it is assembled from damageable
+/// component stacks: upstream `PaxelRecipe.assemble()` scales the result's
+/// maximum durability by the components' remaining fraction,
+///
+/// `kept = result_max * sum(max - damage) / sum(max)`,
+///
+/// truncated toward zero exactly as upstream's `MathUtils.clampToInt` does.
+/// Every component fresh (or none damageable) keeps the full result, as
+/// upstream returns the crafted stack untouched in that case; `None` when the
+/// fraction truncates to zero (upstream returns an empty result then).
+pub fn paxel_durability(result_max: u32, components: &[(u32, u32)]) -> Option<u32> {
+    let mut kept: u64 = 0;
+    let mut total: u64 = 0;
+    for &(max, damage) in components {
+        if max == 0 {
+            continue;
+        }
+        total += u64::from(max);
+        kept += u64::from(max.saturating_sub(damage));
+    }
+    if result_max == 0 {
+        return None;
+    }
+    if kept == total {
+        return Some(result_max);
+    }
+    let scaled = u64::from(result_max) * kept / total;
+    let scaled = u32::try_from(scaled).expect("bounded by result_max");
+    (scaled > 0).then_some(scaled)
+}
+
+/// `(material, tool tier, armour template material)`, from the jar's
+/// `incorrect_for_<material>_tool` tags and the wiki's defence totals.
+pub const MATERIALS: [(&str, &str, &str); 6] = [
+    ("bronze", "iron", "diamond"),
+    ("lapis_lazuli", "stone", "golden"),
+    ("osmium", "iron", "diamond"),
+    ("refined_glowstone", "diamond", "diamond"),
+    ("refined_obsidian", "netherite", "netherite"),
+    ("steel", "diamond", "diamond"),
+];
+
+/// The vanilla paxels: `(item prefix, vanilla material)`.
+pub const VANILLA_PAXELS: [(&str, &str); 6] = [
+    ("wood", "wooden"),
+    ("stone", "stone"),
+    ("iron", "iron"),
+    ("gold", "golden"),
+    ("diamond", "diamond"),
+    ("netherite", "netherite"),
+];
+
 #[cfg(test)]
 mod tests {
-    /// `(material, tool tier, armour template material)`, from the jar's
-    /// `incorrect_for_<material>_tool` tags and the wiki's defence totals.
-    pub const MATERIALS: [(&str, &str, &str); 6] = [
-        ("bronze", "iron", "diamond"),
-        ("lapis_lazuli", "stone", "golden"),
-        ("osmium", "iron", "diamond"),
-        ("refined_glowstone", "diamond", "diamond"),
-        ("refined_obsidian", "netherite", "netherite"),
-        ("steel", "diamond", "diamond"),
-    ];
+    use super::*;
 
     /// The jar's tool kinds (`ToolsItems`, one family per material).
     pub const TOOL_KINDS: [&str; 7] = [
@@ -45,16 +88,6 @@ mod tests {
         ("chestplate", "chest"),
         ("leggings", "legs"),
         ("boots", "feet"),
-    ];
-
-    /// The vanilla paxels: `(item prefix, vanilla material)`.
-    pub const VANILLA_PAXELS: [(&str, &str); 6] = [
-        ("wood", "wooden"),
-        ("stone", "stone"),
-        ("iron", "iron"),
-        ("gold", "golden"),
-        ("diamond", "diamond"),
-        ("netherite", "netherite"),
     ];
 
     /// The jar's `incorrect_for_<material>_tool` block tags (carried by the
@@ -686,136 +719,6 @@ mod tests {
     }
 
     #[test]
-    fn the_eleven_paxel_recipes_are_shaped_from_their_three_tools() {
-        // (recipe path, axe, pickaxe, shovel, rod ingredient, result id)
-        let cases: [(&str, &str, &str, &str, &str, &str); 11] = [
-            (
-                "recipe/bronze/tools/paxel.json",
-                "mekanismtools:bronze_axe",
-                "mekanismtools:bronze_pickaxe",
-                "mekanismtools:bronze_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:bronze_paxel",
-            ),
-            (
-                "recipe/lapis_lazuli/tools/paxel.json",
-                "mekanismtools:lapis_lazuli_axe",
-                "mekanismtools:lapis_lazuli_pickaxe",
-                "mekanismtools:lapis_lazuli_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:lapis_lazuli_paxel",
-            ),
-            (
-                "recipe/osmium/tools/paxel.json",
-                "mekanismtools:osmium_axe",
-                "mekanismtools:osmium_pickaxe",
-                "mekanismtools:osmium_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:osmium_paxel",
-            ),
-            (
-                "recipe/refined_glowstone/tools/paxel.json",
-                "mekanismtools:refined_glowstone_axe",
-                "mekanismtools:refined_glowstone_pickaxe",
-                "mekanismtools:refined_glowstone_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:refined_glowstone_paxel",
-            ),
-            (
-                "recipe/refined_obsidian/tools/paxel.json",
-                "mekanismtools:refined_obsidian_axe",
-                "mekanismtools:refined_obsidian_pickaxe",
-                "mekanismtools:refined_obsidian_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:refined_obsidian_paxel",
-            ),
-            (
-                "recipe/steel/tools/paxel.json",
-                "mekanismtools:steel_axe",
-                "mekanismtools:steel_pickaxe",
-                "mekanismtools:steel_shovel",
-                "#c:ingots/iron",
-                "mekanismtools:steel_paxel",
-            ),
-            (
-                "recipe/wood_paxel.json",
-                "minecraft:wooden_axe",
-                "minecraft:wooden_pickaxe",
-                "minecraft:wooden_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:wood_paxel",
-            ),
-            (
-                "recipe/stone_paxel.json",
-                "minecraft:stone_axe",
-                "minecraft:stone_pickaxe",
-                "minecraft:stone_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:stone_paxel",
-            ),
-            (
-                "recipe/iron_paxel.json",
-                "minecraft:iron_axe",
-                "minecraft:iron_pickaxe",
-                "minecraft:iron_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:iron_paxel",
-            ),
-            (
-                "recipe/gold_paxel.json",
-                "minecraft:golden_axe",
-                "minecraft:golden_pickaxe",
-                "minecraft:golden_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:gold_paxel",
-            ),
-            (
-                "recipe/diamond_paxel.json",
-                "minecraft:diamond_axe",
-                "minecraft:diamond_pickaxe",
-                "minecraft:diamond_shovel",
-                "#c:rods/wooden",
-                "mekanismtools:diamond_paxel",
-            ),
-        ];
-        for (rel, axe, pick, shovel, rod, result) in cases {
-            let text = squash(&recipe_text(rel));
-            for want in [
-                "\"type\":\"minecraft:crafting_shaped\"",
-                "\"pattern\":[\"APS\",\"R\",\"R\"]",
-            ] {
-                assert!(text.contains(want), "{rel}: missing {want} in {text}");
-            }
-            for (slot, item) in [("A", axe), ("P", pick), ("S", shovel), ("R", rod)] {
-                let want = format!("\"{slot}\":\"{item}\"");
-                assert!(text.contains(&want), "{rel}: missing {want} in {text}");
-            }
-            let want = format!("\"id\":\"{result}\"");
-            assert!(text.contains(&want), "{rel}: missing result {want}");
-        }
-        // Steel's R is the iron-ingot tag, not sticks: its member must be
-        // shipped or the recipe can never match.
-        let iron_path = format!(
-            "{}/data/c/tags/item/ingots/iron.json",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let iron_tag = squash(
-            &std::fs::read_to_string(&iron_path).unwrap_or_else(|e| panic!("{iron_path}: {e}")),
-        );
-        assert!(
-            iron_tag.contains("minecraft:iron_ingot"),
-            "c:ingots/iron tag must hold minecraft:iron_ingot: {iron_tag}"
-        );
-        // The netherite paxel stays the smithing transform it already was.
-        let netherite = squash(&recipe_text("recipe/netherite_paxel.json"));
-        assert!(
-            netherite.contains("\"type\":\"minecraft:smithing_transform\"")
-                && netherite.contains("\"base\":\"mekanismtools:diamond_paxel\""),
-            "netherite paxel smithing recipe changed: {netherite}"
-        );
-    }
-
-    #[test]
     fn the_banner_shield_recipes_decorate_each_material_shield() {
         // The jar's one `mekanismtools:banner_shield` custom recipe
         // (MekBannerShieldRecipe: one banner + one bare mek shield, the
@@ -925,6 +828,122 @@ mod tests {
     }
 
     #[test]
+    fn advancements_and_translations_are_carried() {
+        // The jar's 6 advancements (single inventory_changed criteria
+        // over any-of item lists) and its lang files (79 carried of
+        // the jar's 80: ry_UA.json is an empty {} the packer refuses
+        // as a non-plain path; en_us/fr_fr/ja_jp/zh_cn complete at
+        // 800 keys, the rest partial) are carried as data files.
+        let root = env!("CARGO_MANIFEST_DIR");
+        for (id, parent, icon, first_item) in [
+            (
+                "alternate_armor",
+                "mekanism:materials",
+                "osmium_chestplate",
+                "mekanismtools:bronze_helmet",
+            ),
+            (
+                "alternate_tools",
+                "mekanism:materials",
+                "osmium_pickaxe",
+                "mekanismtools:bronze_pickaxe",
+            ),
+            (
+                "not_enough_shielding",
+                "mekanism:materials",
+                "osmium_shield",
+                "mekanismtools:bronze_shield",
+            ),
+            (
+                "better_than_netherite",
+                "mekanismtools:alternate_armor",
+                "refined_obsidian_chestplate",
+                "mekanismtools:refined_obsidian_helmet",
+            ),
+            (
+                "loved_by_piglins",
+                "mekanismtools:alternate_armor",
+                "refined_glowstone_chestplate",
+                "mekanismtools:refined_glowstone_helmet",
+            ),
+            (
+                "paxel",
+                "mekanism:root",
+                "diamond_paxel",
+                "mekanismtools:wood_paxel",
+            ),
+        ] {
+            let path = format!("{root}/data/mekanismtools/advancement/{id}.json");
+            let text =
+                squash(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
+            for want in [
+                format!("\"parent\":\"{parent}\""),
+                "\"trigger\":\"minecraft:inventory_changed\"".to_owned(),
+                format!("\"id\":\"mekanismtools:{icon}\""),
+                format!("\"{first_item}\""),
+                format!("\"advancements.mekanismtools.{id}.title\""),
+            ] {
+                assert!(text.contains(&want), "{id}: missing {want} in {text}");
+            }
+        }
+        let lang_dir = format!("{root}/assets/mekanismtools/lang");
+        let mut files: Vec<String> = std::fs::read_dir(&lang_dir)
+            .unwrap_or_else(|e| panic!("{lang_dir}: {e}"))
+            .filter_map(|e| {
+                let name = e.ok()?.file_name().to_string_lossy().into_owned();
+                name.ends_with(".json").then_some(name)
+            })
+            .collect();
+        files.sort();
+        assert_eq!(files.len(), 79, "lang files: {files:?}");
+        // Spot read-backs per locale (exact key counts are asserted by
+        // gen_content.py --check against the jar census).
+        // Raw jar bytes escape non-ASCII as \uXXXX; match the bytes.
+        for (name, sword, title) in [
+            ("en_us.json", "Steel Sword", "More Armor Types!"),
+            ("de_de.json", "Stahlschwert", r"Mehr R\u00fcstungstypen!"),
+            ("fr_fr.json", r"\u00c9p\u00e9e en acier", "Plus d'armures !"),
+            (
+                "ja_jp.json",
+                r"\u92fc\u9244\u306e\u5263",
+                r"\u3088\u308a\u591a\u304f\u306e\u7a2e\u985e\u306e\u9632\u5177",
+            ),
+            (
+                "zh_cn.json",
+                r"\u94a2\u5251",
+                r"\u66f4\u591a\u6837\u7684\u76d4\u7532\uff01",
+            ),
+        ] {
+            let text = std::fs::read_to_string(format!("{lang_dir}/{name}"))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            for want in [
+                format!("\"item.mekanismtools.steel_sword\":\"{sword}\""),
+                format!("\"advancements.mekanismtools.alternate_armor.title\":\"{title}\""),
+            ] {
+                assert!(text.contains(&want), "{name}: missing {want}");
+            }
+        }
+    }
+
+    #[test]
+    fn refined_glowstone_armour_is_piglin_safe() {
+        // Upstream ItemRefinedGlowstoneArmor.makesPiglinsNeutral ->
+        // true for every stack. At this pin the same answer is the
+        // #minecraft:piglin_safe_armor tag (wearing_gold() any() over
+        // worn stacks), so the four glowstone pieces join that tag.
+        let path = format!(
+            "{}/data/minecraft/tags/item/piglin_safe_armor.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text =
+            squash(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
+        for slot in ["helmet", "chestplate", "leggings", "boots"] {
+            let want = format!("\"mekanismtools:refined_glowstone_{slot}\"");
+            assert!(text.contains(&want), "piglin_safe_armor: missing {want}");
+        }
+    }
+
+    #[test]
     fn the_materials_carry_the_jars_harvest_tiers() {
         let gate = |material: &str| {
             INCORRECT_FOR
@@ -946,5 +965,100 @@ mod tests {
             "#minecraft:incorrect_for_netherite_tool"
         );
         assert_eq!(INCORRECT_FOR.len(), MATERIALS.len());
+    }
+
+    #[test]
+    fn a_paxel_keeps_its_component_tools_remaining_durability_fraction() {
+        // Upstream PaxelRecipe.assemble scales the paxel's own maximum
+        // durability by the component stacks' remaining fraction and
+        // truncates (MathUtils.clampToInt casts to int).
+        let half = [(500, 250), (500, 250), (500, 250)];
+        assert_eq!(paxel_durability(1000, &half), Some(500));
+        let fresh = [(500, 0), (500, 0), (500, 0)];
+        assert_eq!(paxel_durability(1000, &fresh), Some(1000));
+        // One broken component leaves the other two's share:
+        // 1000 * (0 + 500 + 500) / 1500 = 666.67 -> 666 (truncated).
+        let one_broken = [(500, 500), (500, 0), (500, 0)];
+        assert_eq!(paxel_durability(1000, &one_broken), Some(666));
+        // Uneven damage truncates too:
+        // 1000 * (250 + 250 + 101) / 1500 = 400.67 -> 400.
+        let uneven = [(500, 250), (500, 250), (500, 399)];
+        assert_eq!(paxel_durability(1000, &uneven), Some(400));
+        // Every component used up -> no paxel.
+        let broken = [(500, 500), (500, 500), (500, 500)];
+        assert_eq!(paxel_durability(1000, &broken), None);
+        // Nothing damageable -> upstream's all-fresh early return, the
+        // crafted stack as it is.
+        assert_eq!(paxel_durability(1000, &[]), Some(1000));
+        // Vanilla wood: 118 from 59-max tools, half used -> 118*90/177 = 60.
+        let wood = [(59, 29), (59, 29), (59, 29)];
+        assert_eq!(paxel_durability(118, &wood), Some(60));
+    }
+
+    #[test]
+    fn the_eleven_paxel_recipes_are_the_mods_own_kind_with_their_tools() {
+        // The jar's `mekanismtools:paxel` recipes are carried as the port's
+        // own crafting kind (a shaped grid whose assemble scales the result
+        // by the component tools' remaining durability). Each file keeps the
+        // jar's pattern/key/result and adds the item members and the
+        // documented maximum durability the kind reads.
+        fn check(rel: &str, tools: [&str; 3], rod: (&str, &str), result: &str, max: i32) {
+            let text = squash(&recipe_text(rel));
+            let kind = "\"type\":\"mekanismtools:paxel\"";
+            assert!(text.contains(kind), "{rel}: not the paxel kind: {text}");
+            let pattern = "\"pattern\":[\"APS\",\"R\",\"R\"]";
+            assert!(text.contains(pattern), "{rel}: pattern changed: {text}");
+            for (slot, item) in [("A", tools[0]), ("P", tools[1]), ("S", tools[2])] {
+                let uses = max / 2;
+                let want = format!("\"{slot}\":{{\"item\":\"{item}\",\"max_damage\":{uses}}}");
+                assert!(text.contains(&want), "{rel}: missing {want} in {text}");
+            }
+            let want = format!("\"R\":{{\"items\":[\"{}\"],\"tag\":\"{}\"}}", rod.1, rod.0);
+            assert!(text.contains(&want), "{rel}: missing {want} in {text}");
+            let head = format!("\"result\":{{\"count\":1,\"id\":\"{result}\"");
+            let want = format!("{head},\"max_damage\":{max}}}");
+            assert!(text.contains(&want), "{rel}: missing {want} in {text}");
+        }
+        fn check_modded(material: &str, max: i32) {
+            let rel = format!("recipe/{material}/tools/paxel.json");
+            let axe = format!("mekanismtools:{material}_axe");
+            let pick = format!("mekanismtools:{material}_pickaxe");
+            let shovel = format!("mekanismtools:{material}_shovel");
+            let rod = if material == "steel" {
+                ("c:ingots/iron", "minecraft:iron_ingot")
+            } else {
+                ("c:rods/wooden", "minecraft:stick")
+            };
+            let result = format!("mekanismtools:{material}_paxel");
+            check(&rel, [&axe, &pick, &shovel], rod, &result, max);
+        }
+        fn check_vanilla(prefix: &str, tier: &str, max: i32) {
+            let rel = format!("recipe/{prefix}_paxel.json");
+            let axe = format!("minecraft:{tier}_axe");
+            let pick = format!("minecraft:{tier}_pickaxe");
+            let shovel = format!("minecraft:{tier}_shovel");
+            let result = format!("mekanismtools:{prefix}_paxel");
+            let rod = ("c:rods/wooden", "minecraft:stick");
+            check(&rel, [&axe, &pick, &shovel], rod, &result, max);
+        }
+        check_modded("bronze", 750);
+        check_modded("lapis_lazuli", 256);
+        check_modded("osmium", 2048);
+        check_modded("refined_glowstone", 768);
+        check_modded("refined_obsidian", 8192);
+        check_modded("steel", 1000);
+        check_vanilla("wood", "wooden", 118);
+        check_vanilla("stone", "stone", 262);
+        check_vanilla("iron", "iron", 500);
+        check_vanilla("gold", "golden", 64);
+        check_vanilla("diamond", "diamond", 3122);
+        // The netherite paxel stays the smithing transform it already was.
+        let netherite = squash(&recipe_text("recipe/netherite_paxel.json"));
+        let smithing = "\"type\":\"minecraft:smithing_transform\"";
+        let base = "\"base\":\"mekanismtools:diamond_paxel\"";
+        assert!(
+            netherite.contains(smithing) && netherite.contains(base),
+            "netherite paxel smithing recipe changed: {netherite}"
+        );
     }
 }

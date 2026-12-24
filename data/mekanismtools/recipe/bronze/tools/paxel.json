@@ -1,10 +1,24 @@
 {
   "category": "equipment",
   "key": {
-    "A": "mekanismtools:bronze_axe",
-    "P": "mekanismtools:bronze_pickaxe",
-    "R": "#c:rods/wooden",
-    "S": "mekanismtools:bronze_shovel"
+    "A": {
+      "item": "mekanismtools:bronze_axe",
+      "max_damage": 375
+    },
+    "P": {
+      "item": "mekanismtools:bronze_pickaxe",
+      "max_damage": 375
+    },
+    "R": {
+      "items": [
+        "minecraft:stick"
+      ],
+      "tag": "c:rods/wooden"
+    },
+    "S": {
+      "item": "mekanismtools:bronze_shovel",
+      "max_damage": 375
+    }
   },
   "pattern": [
     "APS",
@@ -13,7 +27,8 @@
   ],
   "result": {
     "count": 1,
-    "id": "mekanismtools:bronze_paxel"
+    "id": "mekanismtools:bronze_paxel",
+    "max_damage": 750
   },
-  "type": "minecraft:crafting_shaped"
+  "type": "mekanismtools:paxel"
 }

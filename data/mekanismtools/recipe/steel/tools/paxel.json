@@ -1,10 +1,24 @@
 {
   "category": "equipment",
   "key": {
-    "A": "mekanismtools:steel_axe",
-    "P": "mekanismtools:steel_pickaxe",
-    "R": "#c:ingots/iron",
-    "S": "mekanismtools:steel_shovel"
+    "A": {
+      "item": "mekanismtools:steel_axe",
+      "max_damage": 500
+    },
+    "P": {
+      "item": "mekanismtools:steel_pickaxe",
+      "max_damage": 500
+    },
+    "R": {
+      "items": [
+        "minecraft:iron_ingot"
+      ],
+      "tag": "c:ingots/iron"
+    },
+    "S": {
+      "item": "mekanismtools:steel_shovel",
+      "max_damage": 500
+    }
   },
   "pattern": [
     "APS",
@@ -13,7 +27,8 @@
   ],
   "result": {
     "count": 1,
-    "id": "mekanismtools:steel_paxel"
+    "id": "mekanismtools:steel_paxel",
+    "max_damage": 1000
   },
-  "type": "minecraft:crafting_shaped"
+  "type": "mekanismtools:paxel"
 }

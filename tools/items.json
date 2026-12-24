@@ -1,8 +1,11 @@
 {
   "counts": {
+    "advancements": 6,
     "armour": 24,
     "equipment": 6,
     "items": 72,
+    "lang_files": 79,
+    "lang_skipped_plain_path": 1,
     "models": 66,
     "paxels": 12,
     "recipes": 82,
